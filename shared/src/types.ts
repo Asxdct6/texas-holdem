@@ -43,6 +43,12 @@ export interface RoomConfig {
   allowRebuy: boolean;
   actionTimeoutSec: number; // 0 = disabled
   hasPassword: boolean;
+  /**
+   * Show each player their own current hand ("一对 K · 同花听牌") from the flop. Off by
+   * default: half the fun at a friends' table is someone misreading their hand. The host
+   * switches it, between hands.
+   */
+  showHandHints: boolean;
 }
 
 export interface CreateRoomPayload {
@@ -204,7 +210,10 @@ export interface RoomStateView {
   availableActions?: AvailableActions;
   /** The viewer's own pending pre-action, as the server holds it. */
   myPreAction?: PreAction;
-  /** The viewer's own hand in words while in a hand, from the flop: "一对 K · 同花听牌". */
+  /**
+   * The viewer's own hand in words while in a hand, from the flop: "一对 K · 同花听牌". Only
+   * when the room has `showHandHints` on.
+   */
   handHint?: string;
 }
 

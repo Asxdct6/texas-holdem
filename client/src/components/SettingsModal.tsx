@@ -30,6 +30,7 @@ export function SettingsModal({
     config.blindEscalationHands,
   );
   const [allowRebuy, setAllowRebuy] = useState(config.allowRebuy);
+  const [showHandHints, setShowHandHints] = useState(config.showHandHints ?? false);
   const [actionTimeoutSec, setActionTimeoutSec] = useState(
     config.actionTimeoutSec,
   );
@@ -48,6 +49,7 @@ export function SettingsModal({
       enableBlindEscalation,
       blindEscalationHands,
       allowRebuy,
+      showHandHints,
       actionTimeoutSec,
       ...(passwordMode === "set"
         ? { password: newPassword }
@@ -184,6 +186,18 @@ export function SettingsModal({
                 className="rounded border-slate-600 accent-emerald-500"
               />
               允许中途补码 (Rebuy)
+            </label>
+            <label
+              className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+              title="从翻牌起，在每个人自己的名牌上显示当前牌型（只有本人看得到），如“一对 K · 同花听牌”"
+            >
+              <input
+                type="checkbox"
+                checked={showHandHints}
+                onChange={(e) => setShowHandHints(e.target.checked)}
+                className="rounded border-slate-600 accent-emerald-500"
+              />
+              牌型提示（各自可见）
             </label>
           </div>
 

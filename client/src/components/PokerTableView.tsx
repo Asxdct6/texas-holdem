@@ -1028,6 +1028,8 @@ export function PokerTableView({
           <button
             type="button"
             onClick={handleOpenLedger}
+            title="战绩流水"
+            aria-label="战绩流水"
             className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             <History className="h-4 w-4 text-emerald-400" />
@@ -1037,6 +1039,9 @@ export function PokerTableView({
           <button
             type="button"
             onClick={() => setShowLogs((v) => !v)}
+            title="日志"
+            aria-label="日志"
+            aria-pressed={showLogs}
             className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
               showLogs
                 ? "bg-emerald-600 text-white"
@@ -1051,6 +1056,8 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => setShowSettings(true)}
+              title="设置"
+              aria-label="设置"
               className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
             >
               <Settings className="h-4 w-4" />
