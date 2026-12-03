@@ -42,23 +42,44 @@ describe("describeLiveHand", () => {
 });
 
 describe("handHint in the player's view", () => {
-  it("shows only the viewer's own hand, from the flop", () => {
+  function headsUpToFlop(config: { showHandHints?: boolean }) {
     const t = new PokerTable(
       "HH",
-      { maxPlayers: 6, startingChips: 1000, smallBlind: 5, bigBlind: 10 },
+      { maxPlayers: 6, startingChips: 1000, smallBlind: 5, bigBlind: 10, ...config },
       { stepByStepRunout: true },
     );
     t.addPlayer("a", "A", 0, true);
     t.addPlayer("b", "B", 1, false);
     t.startHand();
     expect(t.toPlayerView("a").handHint).toBeUndefined(); // preflop
-    // play to the flop
     for (let i = 0; i < 4 && t.street === "preflop"; i++) {
       const p = t.playersBySeat.get(t.activeSeat!)!;
       const avail = t.getAvailableActions(p.playerId)!;
       t.act(p.playerId, avail.canCheck ? "check" : "call");
     }
     expect(t.street).toBe("flop");
+    return t;
+  }
+
+  it("is off by default: nobody is told their hand", () => {
+    const t = headsUpToFlop({});
+    expect(t.config.showHandHints).toBe(false);
+    expect(t.toPlayerView("a").handHint).toBeUndefined();
+    expect(t.toPlayerView("b").handHint).toBeUndefined();
+  });
+
+  it("can be switched by the host between hands, and says so in the log", () => {
+    const t = new PokerTable("HH", { maxPlayers: 6 });
+    t.updateConfig({ showHandHints: true });
+    expect(t.config.showHandHints).toBe(true);
+    expect(t.logs.at(-2)?.text).toBe("房主开启了牌型提示");
+    t.updateConfig({ showHandHints: false });
+    expect(t.config.showHandHints).toBe(false);
+    expect(t.logs.at(-2)?.text).toBe("房主关闭了牌型提示");
+  });
+
+  it("when on, shows only the viewer's own hand, from the flop", () => {
+    const t = headsUpToFlop({ showHandHints: true });
     for (const id of ["a", "b"]) {
       const view = t.toPlayerView(id);
       const me = t.getPlayer(id)!;

@@ -117,6 +117,7 @@ export class PokerTable {
       allowRebuy: config.allowRebuy ?? true,
       actionTimeoutSec: clampInt(config.actionTimeoutSec ?? 30, 0, 120),
       hasPassword: config.hasPassword ?? false,
+      showHandHints: config.showHandHints ?? false,
     };
     if (this.config.bigBlind < this.config.smallBlind * 2) {
       this.config.bigBlind = this.config.smallBlind * 2;
@@ -449,6 +450,11 @@ export class PokerTable {
     }
     if (partial.hasPassword !== undefined) {
       this.config.hasPassword = partial.hasPassword;
+    }
+    if (partial.showHandHints !== undefined && partial.showHandHints !== this.config.showHandHints) {
+      this.config.showHandHints = partial.showHandHints;
+      // Everyone should know when the table starts (or stops) reading hands for them.
+      this.addLog(partial.showHandHints ? "房主开启了牌型提示" : "房主关闭了牌型提示", "system");
     }
 
     this.recomputeCurrentBlinds();
@@ -1314,6 +1320,7 @@ export class PokerTable {
       availableActions: this.getAvailableActions(viewerPlayerId),
       myPreAction: viewer?.preAction ? { ...viewer.preAction } : undefined,
       handHint:
+        this.config.showHandHints &&
         viewer &&
         (viewer.status === "playing" || viewer.status === "allin") &&
         (this.street === "flop" || this.street === "turn" || this.street === "river")
