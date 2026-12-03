@@ -65,6 +65,18 @@ export interface TableHooks {
   stepByStepRunout?: boolean;
 }
 
+/**
+ * Everything a table needs to carry on after a server restart (a deploy recreates the
+ * container), hand in progress included: plain JSON, players as a list.
+ */
+export interface TableSnapshot {
+  v: 1;
+  roomCode: string;
+  config: RoomConfig;
+  players: InternalPlayer[];
+  [field: string]: unknown;
+}
+
 export class PokerTable {
   public readonly roomCode: string;
   public config: RoomConfig;
@@ -125,6 +137,37 @@ export class PokerTable {
     this.currentBigBlind = this.config.bigBlind;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.hooks = hooks;
+  }
+
+  /**
+   * The whole table as plain data. Every field is copied (deck and hole cards too), so a field
+   * added later is saved without touching this; only the hooks (callbacks) are left out.
+   */
+  public toSnapshot(): TableSnapshot {
+    const { hooks: _hooks, playersBySeat: _players, ...fields } = this as unknown as Record<
+      string,
+      unknown
+    >;
+    return structuredClone({
+      ...fields,
+      v: 1,
+      roomCode: this.roomCode,
+      config: this.config,
+      players: [...this.playersBySeat.values()],
+    });
+  }
+
+  /** A table from `toSnapshot()`. Config fields added since the snapshot get their defaults. */
+  public static fromSnapshot(snap: TableSnapshot, hooks: TableHooks = {}): PokerTable {
+    if (snap?.v !== 1 || typeof snap.roomCode !== "string" || !Array.isArray(snap.players)) {
+      throw new Error("Unsupported table snapshot");
+    }
+    const table = new PokerTable(snap.roomCode, snap.config, hooks);
+    const { v: _v, players, config, roomCode: _code, ...fields } = structuredClone(snap);
+    Object.assign(table, fields);
+    table.config = { ...table.config, ...config };
+    table.playersBySeat = new Map(players.map((p) => [p.seatIndex, p]));
+    return table;
   }
 
   public get totalPot(): number {

@@ -13,6 +13,7 @@ import {
 } from "./net/latencySim.js";
 import { RoomManager, type RoomManagerOptions } from "./rooms/RoomManager.js";
 import { RoomLedgerStore } from "./storage/ledger.js";
+import { RoomStore } from "./storage/rooms.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -24,6 +25,8 @@ export async function createAppServer(
     serveClient?: boolean;
     /** Development/test only: simulate a high-latency link. */
     simulateLatency?: LatencySimOptions;
+    /** Save open rooms in the data directory and restore them on start. Default true. */
+    persistRooms?: boolean;
   } & RoomManagerOptions,
 ) {
   const app = express();
@@ -64,6 +67,7 @@ export async function createAppServer(
     botDelayMs: options?.botDelayMs,
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
+    store: options?.persistRooms === false ? undefined : new RoomStore(options?.dataDir),
   });
   io.on("connection", (socket) => {
     // Heartbeat + clock sync: the client estimates its offset to the server clock from the
@@ -115,16 +119,29 @@ const isMain =
 
 if (isMain) {
   createAppServer()
-    .then(({ server, roomManager }) => {
+    .then(({ server, io, roomManager, ledger }) => {
       server.listen(PORT, HOST, () => {
         console.log(
           `[Holdem Server] listening on http://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
         );
       });
 
-      const shutdown = () => {
+      // `docker compose up` (every deploy) stops the old container with SIGTERM: save the open
+      // rooms so the new one picks them up, then drop the connections (clients reconnect on
+      // their own and get their seats back).
+      let shuttingDown = false;
+      const shutdown = async () => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        setTimeout(() => process.exit(0), 5000).unref(); // never outlive Docker's grace period
+        try {
+          await roomManager.saveForShutdown();
+        } catch (err) {
+          console.error("[Holdem Server] could not save rooms:", err);
+        }
         roomManager.destroy();
-        server.close(() => process.exit(0));
+        await ledger.flushAll();
+        io.close(() => process.exit(0));
       };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);
