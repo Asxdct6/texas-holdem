@@ -70,9 +70,14 @@ export function App() {
             return;
           }
           if (!res?.ok) {
-            // Session no longer valid (room closed, kicked, left): back to the lobby quietly.
+            // Session no longer valid (room closed, kicked, left): back to the lobby. Say why if
+            // this page was in that room; an old session found on a fresh visit goes quietly.
+            const here = new URLSearchParams(window.location.search).get("room")?.toUpperCase();
             clearSession();
             setRoomState(null);
+            if (here === s.roomCode) {
+              setError(`没能回到房间 ${s.roomCode}：${res?.error ?? "房间已不可用"}`);
+            }
           }
         },
       );
@@ -240,6 +245,7 @@ export function App() {
           state={roomState}
           socketConnected={net.connected}
           netDegraded={net.degraded}
+          serverRestarting={net.restarting}
           rttMs={net.rttMs}
           onStartGame={(afterHand: number) => emitChecked("game:start", { afterHand })}
           onRestartGame={() => emitChecked("game:restart")}

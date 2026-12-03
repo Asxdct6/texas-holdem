@@ -8,25 +8,38 @@ import { socket } from "./socket";
  * - Clock sync: every ping returns the server's wall clock. Using the lowest-RTT sample of the
  *   last few (the one least distorted by queueing), we estimate the offset between this device's
  *   clock and the server's, so turn countdowns are right even if the device clock is off.
- * - Dead-connection detection: Engine.IO's own heartbeat can take ~25s to notice a silently
- *   dropped link (Wi-Fi switch, NAT timeout, laptop sleep). Two missed app-level pings (~10s)
- *   force a reconnect, which connection-state recovery makes cheap.
+ * - Slow vs dead: on a long-distance link the RTT can spike past a second for a while. A late
+ *   answer is still an answer: a slow ping only shows the "unstable" banner, and is counted with
+ *   its real RTT when it arrives. Only when nothing at all has come from the server for
+ *   DEAD_AFTER_MS (our pings unanswered, and Engine.IO's own 10 s server pings missing too) is
+ *   the link treated as dead and a reconnect forced (Engine.IO alone would wait ~25 s).
+ * - Server restarts (deploys): the server says so before going away, so the banner can say
+ *   "back in a moment" instead of "connection lost"; the rooms survive the restart.
  */
 
 export interface NetStatus {
   connected: boolean;
   /** Latest measured round-trip time in ms, or null before the first sample. */
   rttMs: number | null;
-  /** True while pings are failing but the socket still claims to be connected. */
+  /** True while a ping is overdue but the socket still claims to be connected. */
   degraded: boolean;
+  /** The server announced a restart (deploy) and we have not reconnected since. */
+  restarting: boolean;
 }
 
 const PING_INTERVAL_MS = 5000;
-const PING_TIMEOUT_MS = 4000;
-const MAX_MISSED_PINGS = 2;
+/** A ping unanswered this long: show "unstable" (nothing else happens). */
+const SLOW_AFTER_MS = 3500;
+/** Nothing received from the server for this long while waiting on a ping: reconnect. */
+const DEAD_AFTER_MS = 15000;
 const CLOCK_SAMPLES = 8;
 
-let status: NetStatus = { connected: socket.connected, rttMs: null, degraded: false };
+let status: NetStatus = {
+  connected: socket.connected,
+  rttMs: null,
+  degraded: false,
+  restarting: false,
+};
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<NetStatus>): void {
@@ -50,8 +63,16 @@ function addClockSample(rtt: number, offset: number): void {
   clockOffsetMs = best.offset;
 }
 
-let missedPings = 0;
-let pingInFlight = false;
+/** When we last received anything from the server (performance.now()). */
+let lastHeardAt = performance.now();
+/** When the ping in flight was sent, or null. */
+let pingSentAt: number | null = null;
+/** Bumped on every (re)connect: an answer to a ping from an older connection is ignored. */
+let pingGen = 0;
+
+function heard(): void {
+  lastHeardAt = performance.now();
+}
 
 function forceReconnect(): void {
   // Closing the transport (not socket.disconnect()) keeps it a "transport close", which is
@@ -61,22 +82,15 @@ function forceReconnect(): void {
 }
 
 export function pingNow(): void {
-  if (!socket.connected || pingInFlight) return;
-  pingInFlight = true;
+  if (!socket.connected || pingSentAt !== null) return;
   const t0 = performance.now();
   const wall0 = Date.now();
-  socket.timeout(PING_TIMEOUT_MS).emit("net:ping", (err: unknown, ack?: PingAck) => {
-    pingInFlight = false;
-    if (err) {
-      missedPings += 1;
-      update({ degraded: true });
-      if (missedPings >= MAX_MISSED_PINGS) {
-        missedPings = 0;
-        forceReconnect();
-      }
-      return;
-    }
-    missedPings = 0;
+  const gen = pingGen;
+  pingSentAt = t0;
+  socket.emit("net:ping", (ack?: PingAck) => {
+    if (gen !== pingGen) return;
+    pingSentAt = null;
+    heard();
     const rtt = performance.now() - t0;
     if (typeof ack?.t === "number") {
       // The server stamped its clock roughly half-way through the round trip.
@@ -86,6 +100,17 @@ export function pingNow(): void {
   });
 }
 
+/** Once a second: is the ping in flight late (slow link), or has the server gone silent (dead)? */
+function checkLink(): void {
+  if (!socket.connected || pingSentAt === null) return;
+  const now = performance.now();
+  if (now - pingSentAt > SLOW_AFTER_MS && !status.degraded) update({ degraded: true });
+  if (now - lastHeardAt > DEAD_AFTER_MS) {
+    pingSentAt = null;
+    forceReconnect();
+  }
+}
+
 let started = false;
 
 export function startNetMonitor(): void {
@@ -93,20 +118,31 @@ export function startNetMonitor(): void {
   started = true;
 
   socket.on("connect", () => {
-    missedPings = 0;
-    pingInFlight = false;
-    update({ connected: true, degraded: false });
+    pingGen += 1;
+    pingSentAt = null;
+    heard();
+    update({ connected: true, degraded: false, restarting: false });
     // A quick burst gives a usable clock offset within ~1s of (re)connecting.
     pingNow();
     window.setTimeout(pingNow, 700);
     window.setTimeout(pingNow, 1400);
   });
-  socket.on("disconnect", () => {
-    pingInFlight = false;
+  socket.on("disconnect", (reason) => {
+    pingGen += 1;
+    pingSentAt = null;
     update({ connected: false, degraded: false });
+    // A server shutting down may close us "on purpose", which Socket.IO does not retry by itself.
+    if (reason === "io server disconnect" && status.restarting) {
+      window.setTimeout(() => socket.connect(), 1000);
+    }
   });
+  // Anything from the server shows the link is alive: its own heartbeat, or any event.
+  socket.io.on("ping", heard);
+  socket.onAny(heard);
+  socket.on("server:restarting", () => update({ restarting: true }));
 
   window.setInterval(pingNow, PING_INTERVAL_MS);
+  window.setInterval(checkLink, 1000);
 
   // Coming back to the tab / network: check the link right away instead of waiting.
   const wake = () => {

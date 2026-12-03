@@ -15,8 +15,9 @@ import type {
   UpdateConfigPayload,
 } from "@holdem/shared";
 import { GameError } from "../engine/errors.js";
-import { PokerTable } from "../engine/PokerTable.js";
+import { PokerTable, type TableHooks } from "../engine/PokerTable.js";
 import type { RoomLedgerStore } from "../storage/ledger.js";
+import type { RoomSnapshot, RoomStore } from "../storage/rooms.js";
 import { decideBotAction } from "./BotPlayer.js";
 
 const BOT_NAMES = [
@@ -67,6 +68,11 @@ export interface RoomManagerOptions {
   turnGraceMs?: number;
   /** Delay before executing a pre-selected action, so others see the turn pass. Default 250ms. */
   preActionDelayMs?: number;
+  /**
+   * Where open rooms are saved, so a restart (every deploy recreates the container) does not
+   * throw everyone out mid-game. Rooms are restored from it when the manager starts.
+   */
+  store?: RoomStore;
 }
 
 const RUNOUT_STEP_MS = 950;
@@ -74,6 +80,8 @@ const AUTO_NEXT_HAND_MS = 5500;
 const ROOM_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_TURN_GRACE_MS = 1500;
 const DEFAULT_PRE_ACTION_DELAY_MS = 250;
+/** Rooms are saved at most this often while games are going on (and on shutdown). */
+const SAVE_THROTTLE_MS = 1000;
 
 type Ack = (res: unknown) => void;
 
@@ -84,6 +92,8 @@ export class RoomManager {
   private cleanupInterval: NodeJS.Timeout;
   private readonly turnGraceMs: number;
   private readonly preActionDelayMs: number;
+  private saveTimer?: NodeJS.Timeout;
+  private stopped = false;
 
   constructor(
     private readonly io: Server,
@@ -97,9 +107,12 @@ export class RoomManager {
       5 * 60 * 1000,
     );
     this.cleanupInterval.unref();
+    if (options.store) this.restoreRooms(options.store);
   }
 
   public destroy(): void {
+    this.stopped = true;
+    clearTimeout(this.saveTimer);
     clearInterval(this.cleanupInterval);
     for (const ctx of this.rooms.values()) {
       this.clearRoomTimers(ctx);
@@ -169,17 +182,7 @@ export class RoomManager {
           ...payload?.config,
           hasPassword: Boolean(password),
         },
-        {
-          stepByStepRunout: true,
-          onHandFinished: (evt) => {
-            this.ledger.appendEntry(roomCode, {
-              type: "hand_result",
-              handNumber: evt.handNumber,
-              summary: evt.summary,
-              deltas: evt.deltas,
-            });
-          },
-        },
+        this.tableHooks(roomCode),
       );
 
       const ctx: RoomContext = {
@@ -299,6 +302,7 @@ export class RoomManager {
       if (!hasHuman) {
         this.clearRoomTimers(ctx);
         this.rooms.delete(ctx.table.roomCode);
+        this.scheduleSave();
       } else {
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
@@ -827,6 +831,91 @@ export class RoomManager {
     for (const playerId of ctx.playerSockets.keys()) {
       this.safely("broadcast", () => this.emitStateTo(ctx, playerId));
     }
+    // Every change to a table goes out through here: save it too.
+    this.scheduleSave();
+  }
+
+  private tableHooks(roomCode: string): TableHooks {
+    return {
+      stepByStepRunout: true,
+      onHandFinished: (evt) => {
+        this.ledger.appendEntry(roomCode, {
+          type: "hand_result",
+          handNumber: evt.handNumber,
+          summary: evt.summary,
+          deltas: evt.deltas,
+        });
+      },
+    };
+  }
+
+  // ---- Surviving restarts ------------------------------------------------------------------
+
+  private snapshotRooms(): RoomSnapshot[] {
+    return [...this.rooms.values()].map((ctx) => ({
+      table: ctx.table.toSnapshot(),
+      password: ctx.password,
+      sessions: [...ctx.sessions.entries()],
+      lastActivityAt: ctx.lastActivityAt,
+    }));
+  }
+
+  /** Saves soon (at most once per SAVE_THROTTLE_MS), so a crash loses at most a second. */
+  private scheduleSave(): void {
+    const store = this.options.store;
+    if (!store || this.stopped || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      this.safely("saveRooms", () => void store.save(this.snapshotRooms()));
+    }, SAVE_THROTTLE_MS);
+    this.saveTimer.unref();
+  }
+
+  /**
+   * Shutdown: tell everyone we'll be right back, then save every room as it is right now.
+   * After this the manager no longer saves.
+   */
+  public async saveForShutdown(): Promise<void> {
+    const store = this.options.store;
+    this.io.emit("server:restarting");
+    this.stopped = true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!store) return;
+    await store.idle();
+    store.saveSync(this.snapshotRooms());
+    console.log(`[RoomManager] saved ${this.rooms.size} room(s) for restart`);
+  }
+
+  /**
+   * Brings back the rooms of the previous run, hand in progress included. Players are offline
+   * until their clients reconnect (they do so on their own, with their session token); the
+   * table's timers restart from the current state, so the player to act gets a fresh clock.
+   */
+  private restoreRooms(store: RoomStore): void {
+    const saved = store.load();
+    if (!saved) return;
+    for (const r of saved.rooms) {
+      this.safely("restoreRoom", () => {
+        const code = r.table.roomCode;
+        const table = PokerTable.fromSnapshot(r.table, this.tableHooks(code));
+        for (const p of table.getOrderedPlayers()) {
+          if (!p.isBot) p.connected = false;
+        }
+        table.addLog("服务器已更新重启，牌局已恢复", "system");
+        const ctx: RoomContext = {
+          table,
+          password: r.password,
+          sessions: new Map(r.sessions),
+          playerSockets: new Map(),
+          lastActivityAt: r.lastActivityAt || Date.now(),
+        };
+        this.rooms.set(code, ctx);
+        this.syncTimersAfterStateChange(ctx);
+      });
+    }
+    const downSec = saved.savedAt ? Math.round((Date.now() - saved.savedAt) / 1000) : "?";
+    console.log(`[RoomManager] restored ${this.rooms.size} room(s), saved ${downSec}s ago`);
   }
 
   private pruneIdleRooms(): void {
@@ -838,6 +927,7 @@ export class RoomManager {
       if (!hasConnectedHuman && now - ctx.lastActivityAt > ROOM_IDLE_TTL_MS) {
         this.clearRoomTimers(ctx);
         this.rooms.delete(code);
+        this.scheduleSave();
       }
     }
   }

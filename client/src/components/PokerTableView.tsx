@@ -59,6 +59,8 @@ interface PokerTableViewProps {
   socketConnected: boolean;
   /** Pings are failing although the socket still looks connected. */
   netDegraded: boolean;
+  /** The server said it is restarting (a deploy); it comes back with the rooms. */
+  serverRestarting: boolean;
   rttMs: number | null;
   onStartGame: (afterHand: number) => void;
   onRestartGame: () => void;
@@ -328,6 +330,7 @@ export function PokerTableView({
   state,
   socketConnected,
   netDegraded,
+  serverRestarting,
   rttMs,
   onStartGame,
   onRestartGame,
@@ -1172,7 +1175,9 @@ export function PokerTableView({
               {!socketConnected ? (
                 <div className="flex items-center gap-2 rounded-full border border-rose-500/50 bg-rose-950/95 px-4 py-1.5 text-xs sm:text-sm font-semibold text-rose-100 shadow-xl">
                   <WifiOff className="h-4 w-4 shrink-0 animate-pulse" />
-                  网络已断开，正在自动重连…（轮到你时倒计时仍在进行）
+                  {serverRestarting
+                    ? "服务器正在更新，马上自动恢复，牌局不会丢…"
+                    : "网络已断开，正在自动重连…（轮到你时倒计时仍在进行）"}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 rounded-full border border-amber-500/50 bg-amber-950/95 px-4 py-1.5 text-xs sm:text-sm font-medium text-amber-100 shadow-xl">
