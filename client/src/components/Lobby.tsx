@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { Lock, PlusCircle, LogIn, Sparkles } from "lucide-react";
+import { KeyRound, Lock, LogIn, LogOut, PlusCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
 import type { CreateRoomPayload, JoinRoomPayload } from "@holdem/shared";
+import type { AuthUser } from "../auth";
 
 interface LobbyProps {
   initialRoomCode?: string;
   initialNickname?: string;
+  /** Signed-in account (its name is the nickname); null when the server runs without accounts. */
+  account?: AuthUser | null;
+  onOpenAdmin?: () => void;
+  onChangePassword?: () => void;
+  onLogout?: () => void;
   connecting: boolean;
   error?: string;
   onCreate: (payload: CreateRoomPayload) => void;
@@ -16,6 +22,10 @@ interface LobbyProps {
 export function Lobby({
   initialRoomCode = "",
   initialNickname = "",
+  account,
+  onOpenAdmin,
+  onChangePassword,
+  onLogout,
   connecting,
   error,
   onCreate,
@@ -25,7 +35,8 @@ export function Lobby({
   const [tab, setTab] = useState<"join" | "create">(
     initialRoomCode ? "join" : "create",
   );
-  const [nickname, setNickname] = useState(initialNickname);
+  const [guestNickname, setNickname] = useState(initialNickname);
+  const nickname = account ? account.name : guestNickname;
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [password, setPassword] = useState("");
 
@@ -68,6 +79,41 @@ export function Lobby({
   return (
     <div className="min-h-full flex items-center justify-center p-4 bg-[radial-gradient(circle_at_top,_#064e3b_0%,_#020617_60%)]">
       <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
+        {account && (
+          <div className="-mt-1 mb-4 flex items-center gap-2 border-b border-slate-800 pb-3 text-xs">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-bold text-emerald-300">
+              {[...account.name][0]}
+            </span>
+            <span className="min-w-0 truncate font-semibold text-white">{account.name}</span>
+            {account.isAdmin && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                <ShieldCheck className="h-3 w-3" />
+                管理员
+              </span>
+            )}
+            <div className="ml-auto flex items-center gap-1">
+              {account.isAdmin && onOpenAdmin && (
+                <button type="button" onClick={onOpenAdmin} title="成员管理：邀请朋友、停用账号、重设密码"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-slate-300 hover:bg-slate-800 hover:text-white">
+                  <Users className="h-3.5 w-3.5" />
+                  成员
+                </button>
+              )}
+              {onChangePassword && (
+                <button type="button" onClick={onChangePassword} title="修改密码" aria-label="修改密码"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white">
+                  <KeyRound className="h-4 w-4" />
+                </button>
+              )}
+              {onLogout && (
+                <button type="button" onClick={onLogout} title="退出登录" aria-label="退出登录"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white">
+                  <LogOut className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="mb-6 text-center">
           <div className="mx-auto mb-2 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-2xl font-bold">
             ♠
@@ -76,7 +122,7 @@ export function Lobby({
             好友德州扑克 · Texas Hold&apos;em
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            免注册即开即玩 · 服务端防作弊发牌 · 断线自动重连
+            {account ? "好友专属牌桌" : "免注册即开即玩"} · 服务端防作弊发牌 · 断线自动重连
           </p>
         </div>
 
@@ -124,18 +170,20 @@ export function Lobby({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-300">玩家昵称</span>
-            <input
-              type="text"
-              required
-              maxLength={16}
-              placeholder="输入你的昵称（如：老王）"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-          </label>
+          {!account && (
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">玩家昵称</span>
+              <input
+                type="text"
+                required
+                maxLength={16}
+                placeholder="输入你的昵称（如：老王）"
+                value={guestNickname}
+                onChange={(e) => setNickname(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+            </label>
+          )}
 
           {tab === "join" && (
             <label className="block space-y-1">

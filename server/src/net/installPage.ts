@@ -1,0 +1,144 @@
+/**
+ * The page every plain-HTTP visit gets once HTTPS is on: it first checks whether this device
+ * already trusts the root (then forwards to the same address over https://), otherwise it walks
+ * the player through installing the root on their device.
+ */
+export function renderInstallPage(opts: { fingerprint256?: string }): string {
+  const fp = opts.fingerprint256;
+  const download = (ios: boolean) =>
+    fp
+      ? `<a class="btn" href="/ca/holdem-root.${ios ? "mobileconfig" : "crt"}">下载证书</a>`
+      : `<p class="warn">服务器上还没有放根证书文件（ca.crt），请联系管理员。</p>`;
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020617">
+<title>好友德州 · 安装证书</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #e2e8f0; background: radial-gradient(circle at top, #064e3b 0%, #020617 60%) fixed; padding: 20px 16px 40px; }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 8px 0 4px; color: #fff; }
+  .logo { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 12px;
+    background: rgba(16,185,129,.15); border: 1px solid rgba(16,185,129,.3); color: #34d399; font-size: 24px; }
+  p { margin: 8px 0; }
+  .muted { color: #94a3b8; font-size: 13px; }
+  .status { margin: 16px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: rgba(15,23,42,.8); font-size: 14px; }
+  .status.ok { border-color: rgba(16,185,129,.5); color: #a7f3d0; }
+  .status.need { border-color: rgba(245,158,11,.45); color: #fde68a; }
+  .warn { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.4); color: #fecdd3; font-size: 14px; }
+  details { margin: 10px 0; border: 1px solid #1e293b; border-radius: 14px; background: rgba(15,23,42,.85); }
+  summary { cursor: pointer; padding: 12px 14px; font-weight: 600; color: #fff; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "展开"; float: right; font-weight: 400; font-size: 13px; color: #64748b; }
+  details[open] summary::after { content: "收起"; }
+  details > div { padding: 0 14px 14px; }
+  ol { margin: 6px 0 10px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  b { color: #fff; }
+  .btn { display: inline-block; margin: 6px 0 4px; padding: 10px 18px; border-radius: 12px; background: #059669; color: #fff;
+    font-weight: 600; text-decoration: none; border: 0; font-size: 15px; cursor: pointer; }
+  .btn.alt { background: #f59e0b; color: #0f172a; }
+  .btn:active { transform: scale(.98); }
+  code { font: 12px/1.5 ui-monospace, Menlo, monospace; word-break: break-all; color: #cbd5e1; }
+  .fp { margin-top: 18px; padding: 10px 12px; border-radius: 10px; border: 1px dashed #334155; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">♠</div>
+  <h1>先给这台设备装一次证书</h1>
+  <p class="muted">好友德州扑克用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后十几年都不用再管。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
+
+  <div id="status" class="status">正在检测这台设备是否已经装好证书…</div>
+  <div id="inapp" class="warn" hidden>你是在聊天软件里打开的。请点右上角「…」，选择「在浏览器打开」，再按下面的步骤操作。</div>
+  <div id="ios-other" class="warn" hidden>iPhone / iPad 上只有 <b>Safari</b> 能下载证书：请复制本页地址，用 Safari 打开。装好以后用什么浏览器玩都可以。</div>
+
+  <div id="guides">
+  <details id="p-ios">
+    <summary>iPhone / iPad</summary>
+    <div><ol>
+      <li>用 <b>Safari</b> 打开本页，点下面的「下载证书」，弹窗里选<b>「允许」</b>。<br>${download(true)}</li>
+      <li>打开<b>「设置」</b>，点最上面的<b>「已下载描述文件」</b> → 右上角<b>「安装」</b> → 输入锁屏密码 → 再点<b>「安装」</b>。页面上写着“未验证”是正常的。下载后 8 分钟内没装，描述文件会作废，重新下载即可。</li>
+      <li>再到<b>「设置 → 通用 → 关于本机」</b>，拉到最底下 → <b>「证书信任设置」</b> → 打开<b>「Holdem Friends Root CA」</b>的开关 → <b>「继续」</b>。<b>这一步最容易漏</b>，漏了还是会提示不安全。</li>
+      <li>回到这里，点「装好了，进入」。</li>
+    </ol></div>
+  </details>
+  <details id="p-android">
+    <summary>安卓手机</summary>
+    <div><ol>
+      <li>点「下载证书」，保存文件 holdem-root.crt。<br>${download(false)}</li>
+      <li>打开<b>「设置」</b>，在顶部搜索<b>“证书”</b>，进入<b>「安装证书 → CA 证书」</b>（不同品牌位置略有不同，通常在「安全 → 加密与凭据」里），选<b>「仍然安装」</b>，再选刚下载的文件。没有锁屏密码的话，系统会要求先设置一个。</li>
+      <li>通知栏可能提示“网络可能受到监控”，这是安卓对所有自己安装的证书都会给的提示，可以忽略。</li>
+      <li>回到这里，点「装好了，进入」。</li>
+    </ol></div>
+  </details>
+  <details id="p-mac">
+    <summary>Mac 电脑</summary>
+    <div><ol>
+      <li>点「下载证书」，然后双击下载的 holdem-root.crt，它会打开「钥匙串访问」。<br>${download(false)}</li>
+      <li>在「钥匙串访问」里双击<b>「Holdem Friends Root CA」</b> → 展开<b>「信任」</b> → “使用此证书时”选<b>「始终信任」</b>，关闭窗口时输入电脑密码。</li>
+      <li>重新打开浏览器，回到这里点「装好了，进入」。</li>
+    </ol></div>
+  </details>
+  <details id="p-windows">
+    <summary>Windows 电脑</summary>
+    <div><ol>
+      <li>点「下载证书」，双击下载的 holdem-root.crt。<br>${download(false)}</li>
+      <li>点<b>「安装证书」</b> → 选<b>「当前用户」</b> → <b>「将所有的证书都放入下列存储」</b> → 「浏览」，选<b>「受信任的根证书颁发机构」</b> → 完成；弹出安全警告时点<b>「是」</b>。</li>
+      <li>重新打开浏览器，回到这里点「装好了，进入」。</li>
+    </ol></div>
+  </details>
+  </div>
+  <p class="muted">火狐浏览器有自己单独的证书库，建议用 Safari、Chrome 或 Edge。</p>
+
+  <button id="go" class="btn alt" type="button">装好了，进入</button>
+
+  ${
+    fp
+      ? `<div class="fp"><p class="muted" style="margin:0">证书指纹（SHA-256），想核对的话，和管理员发在群里的比一下：</p><code>${fp}</code></div>`
+      : ""
+  }
+</main>
+<script>
+(function () {
+  var ua = navigator.userAgent;
+  var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var platform = ios ? "ios" : /Android/i.test(ua) ? "android" : /Mac/.test(navigator.platform || ua) ? "mac" : /Win/.test(navigator.platform || ua) ? "windows" : "";
+  var mine = platform && document.getElementById("p-" + platform);
+  if (mine) { mine.open = true; mine.parentNode.insertBefore(mine, mine.parentNode.firstChild); }
+  if (/MicroMessenger|QQ\\/|DingTalk|Lark|Feishu/i.test(ua)) document.getElementById("inapp").hidden = false;
+  else if (ios && /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua)) document.getElementById("ios-other").hidden = false;
+
+  var status = document.getElementById("status");
+  function show(cls, text) { status.className = "status " + cls; status.textContent = text; }
+  // Where to go once the certificate works: the same page over https (the home page for /ca/).
+  var path = location.pathname.indexOf("/ca") === 0 ? "/" : location.pathname;
+  var target = "https://" + location.host + path + location.search + location.hash;
+
+  function check(manual) {
+    if (location.protocol === "https:") { show("ok", "这台设备已经信任本站证书。要给别的设备装，按下面的步骤操作。"); return; }
+    if (!window.fetch) { if (manual) location.href = target; return; }
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    fetch("https://" + location.host + "/api/health?probe=" + Date.now(), { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function () { clearTimeout(timer); show("ok", "证书已装好，正在进入…"); location.replace(target); },
+            function () {
+              clearTimeout(timer);
+              show("need", manual
+                ? "还没检测到证书。iPhone 请确认第 3 步的开关已经打开；电脑请彻底关掉浏览器再打开。"
+                : "这台设备还没装好证书，按下面对应设备的步骤操作（每台设备只需一次）：");
+            });
+  }
+  document.getElementById("go").onclick = function () { show("", "正在检测…"); check(true); };
+  check(false);
+})();
+</script>
+</body>
+</html>
+`;
+}

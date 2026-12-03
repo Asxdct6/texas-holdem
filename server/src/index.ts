@@ -1,4 +1,5 @@
 import http from "node:http";
+import type net from "node:net";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,22 @@ import {
   readLatencySimFromEnv,
   type LatencySimOptions,
 } from "./net/latencySim.js";
+import { AuthService, AuthStore } from "./auth/AuthService.js";
+import {
+  authRoutes,
+  disconnectSessions,
+  handshakeFromHere,
+  installSocketAuth,
+} from "./auth/http.js";
+import { renderInstallPage } from "./net/installPage.js";
+import {
+  createDualProtocolServer,
+  loadTls,
+  renderMobileconfig,
+  type TlsMaterial,
+} from "./net/tls.js";
 import { RoomManager, type RoomManagerOptions } from "./rooms/RoomManager.js";
+import { resolveDataDir } from "./storage/dataDir.js";
 import { RoomLedgerStore } from "./storage/ledger.js";
 import { RoomStore } from "./storage/rooms.js";
 
@@ -27,18 +43,46 @@ export async function createAppServer(
     simulateLatency?: LatencySimOptions;
     /** Save open rooms in the data directory and restore them on start. Default true. */
     persistRooms?: boolean;
+    /**
+     * Accounts: only signed-in players can play (invite links, see auth/AuthService.ts).
+     * Default on; AUTH=off turns it off.
+     */
+    auth?: boolean;
+    /**
+     * Where server.key / server.crt / ca.crt are (default: `tls/` in the data directory). With
+     * them the port speaks HTTPS, and plain HTTP only offers the certificate install page.
+     */
+    tlsDir?: string;
   } & RoomManagerOptions,
 ) {
+  const dataDir = resolveDataDir(options?.dataDir);
   const app = express();
   app.disable("x-powered-by");
   app.use(compression());
   app.use(express.json({ limit: "64kb" }));
 
-  const ledger = new RoomLedgerStore(options?.dataDir);
+  const ledger = new RoomLedgerStore(dataDir);
   await ledger.init();
 
-  const server = http.createServer(app);
-  const io = new Server(server, {
+  const authOn = options?.auth ?? process.env.AUTH !== "off";
+  const auth = authOn ? new AuthService(new AuthStore(dataDir)) : undefined;
+
+  const tls = loadTls(options?.tlsDir ?? process.env.TLS_DIR ?? path.join(dataDir, "tls"));
+  let server: net.Server;
+  let ioServer: http.Server;
+  const plainApp = express();
+  if (tls) {
+    const dual = createDualProtocolServer(tls, app, plainApp);
+    server = dual.front;
+    ioServer = dual.secure;
+  } else {
+    ioServer = http.createServer(app);
+    server = ioServer;
+  }
+
+  const io = new Server(ioServer, {
+    // With accounts the session cookie opens the socket: a page on another site must not.
+    allowRequest: auth ? (req, cb) => cb(null, handshakeFromHere(req)) : undefined,
     cors:
       process.env.NODE_ENV === "production"
         ? undefined
@@ -67,9 +111,17 @@ export async function createAppServer(
     botDelayMs: options?.botDelayMs,
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
-    store: options?.persistRooms === false ? undefined : new RoomStore(options?.dataDir),
+    store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
   });
+  if (auth) installSocketAuth(io, auth);
   io.on("connection", (socket) => {
+    // A connection restored by Socket.IO recovery skips the auth middleware: make sure the
+    // session it was opened with still exists (not logged out or disabled meanwhile).
+    if (auth && socket.recovered && !auth.isSessionActive(socket.data.sessionId)) {
+      socket.emit("auth:ended");
+      socket.disconnect(true);
+      return;
+    }
     // Heartbeat + clock sync: the client estimates its offset to the server clock from the
     // lowest-RTT samples, so turn countdowns don't depend on the player's device clock.
     socket.on("net:ping", (cb?: (ack: PingAck) => void) => {
@@ -78,14 +130,33 @@ export async function createAppServer(
     roomManager.registerSocket(socket);
   });
 
-  app.get("/api/health", (_req, res) => {
+  const health: express.RequestHandler = (_req, res) => {
     res.json({
       ok: true,
       rooms: roomManager.getRoomCount(),
       uptimeSec: Math.round(process.uptime()),
       memMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
     });
-  });
+  };
+  app.get("/api/health", health);
+
+  app.use(
+    "/api",
+    authRoutes(auth, {
+      onSessionsEnded: (match) => disconnectSessions(io, match),
+      adminExtras: () => ({ certExpiresAt: tls?.certExpiresAt ?? null }),
+    }),
+  );
+
+  // The certificate install page: on plain HTTP for every page once HTTPS is on (devices that
+  // already trust the root are forwarded), and at /ca/ over HTTPS to set up another device.
+  installCertificatePages(app, tls);
+  if (tls) {
+    plainApp.disable("x-powered-by");
+    plainApp.get("/api/health", health);
+    installCertificatePages(plainApp, tls);
+    plainApp.use((_req, res) => sendInstallPage(res, tls));
+  }
 
   // Serve built Vite frontend in production
   const clientDistDir = path.resolve(__dirname, "../../client/dist");
@@ -110,7 +181,57 @@ export async function createAppServer(
     });
   }
 
-  return { app, server, io, roomManager, ledger };
+  if (auth) {
+    const first = auth.bootstrap();
+    if (first) {
+      console.log(
+        `[Auth] 还没有管理员：一次性的管理员邀请链接已写入 ${first.file}（在服务器上查看）`,
+      );
+      if (process.env.NODE_ENV !== "production") {
+        console.log(`[Auth] 开发环境：http://localhost:5173/invite/${first.code}`);
+      }
+    }
+  } else {
+    console.log("[Auth] 账号功能已关闭（AUTH=off）：任何人都可以进入");
+  }
+  if (tls) {
+    const days = Math.floor((tls.certExpiresAt - Date.now()) / 86_400_000);
+    const msg = `[TLS] HTTPS 已启用，服务器证书还有 ${days} 天到期`;
+    if (days < 30) console.warn(`${msg}：请尽快用 scripts/tls/holdem-ca.sh issue 续签`);
+    else console.log(msg);
+  } else if (auth && process.env.NODE_ENV === "production") {
+    console.warn("[TLS] 没有找到证书，登录信息以明文传输。见 README「HTTPS 与账号」");
+  }
+
+  return { app, server, io, roomManager, ledger, auth, tls };
+}
+
+function sendInstallPage(res: express.Response, tls: TlsMaterial | null): void {
+  res
+    .status(200)
+    .type("html")
+    .set("Cache-Control", "no-store")
+    .send(renderInstallPage({ fingerprint256: tls?.ca?.fingerprint256 }));
+}
+
+function installCertificatePages(target: express.Express, tls: TlsMaterial | null): void {
+  if (!tls) return;
+  target.get(["/ca", "/ca/"], (_req, res) => sendInstallPage(res, tls));
+  target.get("/ca/holdem-root.mobileconfig", (_req, res) => {
+    if (!tls.ca) return void res.status(404).end();
+    res
+      .type("application/x-apple-aspen-config")
+      .set("Cache-Control", "no-store")
+      .send(renderMobileconfig(tls.ca));
+  });
+  target.get("/ca/holdem-root.crt", (_req, res) => {
+    if (!tls.ca) return void res.status(404).end();
+    res
+      .type("application/x-x509-ca-cert")
+      .set("Content-Disposition", 'attachment; filename="holdem-root.crt"')
+      .set("Cache-Control", "no-store")
+      .send(tls.ca.pem);
+  });
 }
 
 const isMain =
@@ -119,10 +240,10 @@ const isMain =
 
 if (isMain) {
   createAppServer()
-    .then(({ server, io, roomManager, ledger }) => {
+    .then(({ server, io, roomManager, ledger, auth, tls }) => {
       server.listen(PORT, HOST, () => {
         console.log(
-          `[Holdem Server] listening on http://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
+          `[Holdem Server] listening on ${tls ? "https" : "http"}://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
         );
       });
 
@@ -141,6 +262,8 @@ if (isMain) {
         }
         roomManager.destroy();
         await ledger.flushAll();
+        await auth?.flush();
+        if (tls) server.close();
         io.close(() => process.exit(0));
       };
       process.on("SIGINT", shutdown);

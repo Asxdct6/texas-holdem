@@ -1,6 +1,6 @@
 # ♠ 好友德州扑克 · Texas Hold'em Web
 
-轻量级、低内存占用的 **2–9 人联机无限注德州扑克（No-Limit Texas Hold'em）** 网页应用。专为朋友私下开黑与 **2C2G / 低带宽云服务器** 设计，无需注册账号、无需安装 App，打开浏览器即可开局。
+轻量级、低内存占用的 **2–9 人联机无限注德州扑克（No-Limit Texas Hold'em）** 网页应用。专为朋友私下开黑与 **2C2G / 低带宽云服务器** 设计，无需安装 App，打开浏览器即可开局；只有收到邀请链接的朋友才能进来，没有域名也能用 HTTPS（见 [HTTPS 与账号](#-https-与账号)）。
 
 ---
 
@@ -13,7 +13,7 @@
   - **平分底池（Split Pot）** 整数结算，余数筹码按标准规则从庄位左侧起顺时针分配。
   - 精确处理 **短筹码 All-in（Short All-in）**：未达到最小加注增量时不重开已行动玩家的加注权。
 - **好友私房与便捷体验**：
-  - 免注册入座：输入昵称即可建房或凭 6 位房号加入（支持可选密码与 `?room=XXXXXX` 一键邀请链接）。
+  - 好友账号：管理员发邀请链接，朋友点开设个昵称和密码就能玩，之后这台设备一直保持登录（180 天未打开才需重新登录）；建房或凭 6 位房号加入（支持可选密码与 `?room=XXXXXX` 一键邀请链接）。同一账号在别的设备上进房会接管原座位。
   - 房主可配置座位数（2–9 人，默认优化 5–6 人椭圆牌桌）、初始筹码、大小盲注、按手数自动升盲、是否允许中途补码（Rebuy）、操作倒计时。
   - **断线重连**：基于 `localStorage` 保存临时 `sessionToken`，刷新网页或手机切后台断线后无缝回到原座位。
   - **交互与音效**：`1/4 池`、`1/3 池`、`1/2 池`、`3/4 池`、`满池`、`2 倍`/`3 倍`（面对下注时，加注到当前注的 N 倍）、`All-in` 快捷下注；滑块与 −/+ 按“场上最小筹码面额”取整（盲注 5/10 时步长 5，25/50 起为 25，100/200 起为 100；最小加注与 All-in 保持精确值），输入框仍可填任意整数；牌局操作日志；Web Audio 实时合成音效（发牌、筹码、过牌、弃牌、All-in、派奖、轮到你、倒计时等，可调音量 / 静音）。
@@ -92,7 +92,7 @@ npm run dev:lag
 
 > `dev:lag` 在服务端对每个收发包注入延迟（仅非生产环境生效），用于在本机复现澳洲 ↔ 美国这类高延迟链路下的手感。也可以自定义：`npm run dev -w server -- --sim-rtt=600 --sim-jitter=150`。
 
-打开 `http://localhost:5173` 创建房间后，可另开一个无痕窗口或手机浏览器访问邀请链接测试多人联机。
+第一次启动时还没有账号，终端会打印一个 `http://localhost:5173/invite/…` 的管理员注册链接（同时写在 `server/data/first-admin-invite.txt`）。注册后在大厅点“成员”生成邀请链接，用无痕窗口或手机浏览器打开，注册第二个账号测试多人联机。只想快速试玩可以用 `AUTH=off npm run dev` 关闭账号功能。
 
 ---
 
@@ -105,9 +105,11 @@ npm run dev:lag
 | `PORT` | `3000` | HTTP 与 WebSocket 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址（若配合本机 Nginx 反代可设为 `127.0.0.1`） |
 | `NODE_ENV` | `development` | 生产环境请设为 `production` |
-| `DATA_DIR` | `./data` | 房间战绩流水 JSON 文件存储目录 |
+| `DATA_DIR` | `./data` | 数据目录：战绩流水、房间存档 `rooms.json`、账号 `users.json`、证书 `tls/` |
+| `AUTH` | （开启） | 设为 `off` 关闭账号功能，回到“输入昵称即玩”（不建议在公网这样用） |
+| `TLS_DIR` | `$DATA_DIR/tls` | 服务器证书目录（`server.key`、`server.crt`、`ca.crt`）；有证书就在同一端口启用 HTTPS |
 
-健康检查接口：`GET /api/health`（返回房间数、运行时间与内存占用）。
+健康检查接口：`GET /api/health`（返回房间数、运行时间与内存占用；启用 HTTPS 后用 http:// 和 https:// 访问都能拿到）。
 
 ---
 
@@ -171,6 +173,8 @@ pm2 startup
 - `DEPLOY_USER`：SSH 用户名（如 `root`）
 - `DEPLOY_SSH_KEY`：用于免密登录服务器的 SSH 私钥
 
+可选：再配置 `TLS_SERVER_KEY`、`TLS_SERVER_CERT`、`TLS_CA_CERT` 三个 Secret（见下一节），部署时会校验它们是否配套、是否过期，然后放到服务器 `/opt/texas-holdem/data/tls/`（权限 600，日志里不打印内容），证书有变化时自动重启容器。不配置就不动服务器上已有的证书。
+
 ---
 
 #### Nginx 反向代理（含 WebSocket 与 Gzip）
@@ -180,6 +184,57 @@ pm2 startup
 ```bash
 nginx -t && systemctl reload nginx
 ```
+
+> 用 Nginx 做 HTTPS 时，证书配在 Nginx 上，**不要**再往 `data/tls/` 放证书（否则 Nginx 用 http:// 转发过来只会看到证书安装页）。
+
+---
+
+## 🔐 HTTPS 与账号
+
+没有域名，也能让大家用 `https://服务器IP:3000` 加密访问：我们自己做一张**私有根证书**，每台设备装一次并信任它，服务器拿根证书签发的证书提供 HTTPS。账号靠**邀请链接**注册，登录状态存在 HttpOnly Cookie 里。两件事各管各的：证书证明“连的是真服务器、传输加密”，账号决定“谁能进来”。
+
+### 1. 做证书（在保管根证书的那台电脑上，只做一次）
+
+需要 `openssl` 和 `bash`（macOS、Linux 自带）。
+
+```bash
+scripts/tls/holdem-ca.sh init 服务器公网IP   # 生成根证书，20 年有效；会让你设一个口令
+scripts/tls/holdem-ca.sh issue              # 签服务器证书，820 天有效（苹果要求不超过 825 天）
+scripts/tls/holdem-ca.sh show               # 查看指纹和到期时间
+```
+
+文件默认放在 `~/holdem-ca/`（可用 `HOLDEM_CA_DIR` 改）。`ca.key` 是根证书私钥，已用口令加密：**只留在这台电脑上，口令另外记好，两样都不要放进仓库或服务器**。谁拿到它们，谁就能签出所有装了根证书的设备都信任的证书；所以根证书被限定为只对这一个 IP 有效、只能用于网站（nameConstraints + extendedKeyUsage），别的网站和用途一律无效。
+
+### 2. 把服务器证书交给服务器（二选一）
+
+`issue` 生成的 `~/holdem-ca/server/` 里有三个文件：`server.key`（服务器私钥）、`server.crt`、`ca.crt`（公开的根证书，安装页提供下载）。
+
+- **走自动部署**：仓库管理员设置三个 Secret，下次部署自动放上去：
+  ```bash
+  gh secret set TLS_SERVER_KEY  < ~/holdem-ca/server/server.key
+  gh secret set TLS_SERVER_CERT < ~/holdem-ca/server/server.crt
+  gh secret set TLS_CA_CERT     < ~/holdem-ca/server/ca.crt
+  ```
+- **手动**：复制到服务器的 `/opt/texas-holdem/data/tls/`，再重启容器（`docker compose -f deploy/docker-compose.prod.yml restart`）。
+
+服务器启动时日志会显示 `[TLS] HTTPS 已启用，服务器证书还有 N 天到期`。还剩不到 30 天时，日志和管理员的“成员管理”面板都会提醒；到时在同一台电脑上再跑一次 `issue`，按上面的方法换上新证书即可，**大家设备上的根证书不用动**。
+
+### 3. 每台设备装一次根证书
+
+HTTPS 和 HTTP 共用 3000 端口。还没装证书的设备打开 `http://服务器IP:3000`（包括以前的旧链接和书签），会看到一个安装说明页：按 iPhone/iPad、安卓、Mac、Windows 分别写好了步骤，提供证书下载（iPhone 是描述文件 `.mobileconfig`）和 SHA-256 指纹（可以和管理员在群里发的核对）。装好后点“装好了，进入”，页面检测到证书已被信任就自动跳到 https://。已经装好的设备打开 http:// 链接也会自动跳转。
+
+要点：iPhone 上装完描述文件后，还要去 **设置 → 通用 → 关于本机 → 证书信任设置** 打开开关，这步最容易漏；iPhone 上的 Chrome 也用系统的证书，装一次 Safari 和 Chrome 都能用。火狐浏览器有自己的证书库，建议用 Safari、Chrome 或 Edge。
+
+### 4. 账号
+
+- **第一个管理员**：服务器第一次启动、还没有任何账号时，会在数据目录写一个一次性的管理员邀请链接 `data/first-admin-invite.txt`（30 天有效，用完自动删除；日志里只写文件位置，不打印链接）。有服务器权限的人查看它，把“服务器地址”换成实际的 `IP:3000` 后打开，注册的账号就是管理员。
+- **邀请朋友**：管理员在大厅点“成员” → “生成邀请链接”（7 天有效，只能注册一个账号，可勾选“注册后成为管理员”），发给朋友。链接是 http:// 开头的，这样新设备会先看到证书安装页。
+- **换设备**：用昵称和密码登录。登录 180 天内一直有效，期间用过就自动续期。
+- **忘记密码**：管理员在成员列表里点“重设密码链接”（24 小时有效）发给他；设好新密码后他所有设备上的旧登录都会退出。
+- **停用账号**：管理员点“停用”，对方立刻被退出登录且无法再登录，直到恢复。不能停用自己，也不能去掉最后一个管理员。
+- **管理员都登不上了**：在服务器数据目录建一个名为 `admin-recovery` 的空文件，重启容器，会重新生成 `first-admin-invite.txt`（之前的账号都保留）。
+- **安全细节**：密码用 scrypt 加盐哈希；登录凭证和邀请码在服务器上只存 SHA-256；Cookie 为 HttpOnly、SameSite=Lax，HTTPS 下带 Secure；同一 IP 或同一昵称 15 分钟内密码错 10 次会被暂时拒绝；所有修改类接口只接受 JSON 且校验 Origin，Socket.IO 连接也校验来源并要求登录。
+- 账号数据在 `data/users.json`（权限 600），和战绩、房间存档一起随数据目录备份即可。
 
 ---
 
@@ -202,6 +257,8 @@ nginx -t && systemctl reload nginx
 - **服务端推送**：
   - `room:state`：按玩家视角脱敏后的牌桌全量状态
   - `room:kicked` / `room:replaced`：被房主移出或在其他标签页重连通知
+  - `auth:ended`：账号被停用、密码被重设或在别处退出登录，随后服务器断开连接
+- **连接要求**：账号功能开启时，Socket.IO 握手须带有效的登录 Cookie（否则 `connect_error: unauthorized`），房间里显示的昵称就是账号名
 
 ### 高延迟与断线处理
 
