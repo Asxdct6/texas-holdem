@@ -9,6 +9,11 @@
 /* Landscape phones: very little height. */
 @custom-variant short (@media (orientation: landscape) and (max-height: 600px));
 
+/* A disabled button stays silent: its haptic overlay (see Haptic.tsx) lets taps through. */
+:disabled > [data-haptic] {
+  pointer-events: none;
+}
+
 @layer base {
   html,
   body,
