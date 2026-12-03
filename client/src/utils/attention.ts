@@ -9,13 +9,14 @@ function vibrate(pattern: number | number[]) {
 }
 
 /**
- * While it is your turn: buzz once (phones that support it), and if the page is in the
- * background, flash the tab title until you come back.
+ * While it is your turn: a soft double tick (Android; iOS Safari cannot vibrate on its own, only
+ * in answer to a tap, see Haptic), and if the page is in the background, flash the tab title
+ * until you come back.
  */
 export function useTurnAlert(isMyTurn: boolean) {
   useEffect(() => {
     if (!isMyTurn) return;
-    vibrate([90, 60, 90]);
+    vibrate([15, 90, 15]);
     const original = document.title;
     let timer: number | undefined;
     let on = false;
@@ -43,9 +44,14 @@ export function useTurnAlert(isMyTurn: boolean) {
   }, [isMyTurn]);
 }
 
-/** A short buzz, for the last seconds of your turn. */
-export function buzz(ms = 40) {
+/** A short, light buzz, for the last seconds of your turn (Android). */
+export function buzz(ms = 12) {
   vibrate(ms);
+}
+
+/** The lightest tick, when a button is pressed (Android). */
+export function tapBuzz() {
+  vibrate(10);
 }
 
 type WakeLockSentinelLike = { released: boolean; release(): Promise<void> };

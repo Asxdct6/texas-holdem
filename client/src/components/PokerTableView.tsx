@@ -38,6 +38,7 @@ import { PlayingCard } from "./PlayingCard";
 import { chipUnitFor, raiseGrid } from "./betSizing";
 import { SeatBadge, type SeatMotion } from "./SeatBadge";
 import { Enter } from "./fx/Enter";
+import { Haptic } from "./Haptic";
 import { RollingNumber } from "./fx/RollingNumber";
 import {
   TableFx,
@@ -827,7 +828,7 @@ export function PokerTableView({
     if (lastTickRef.current === remainSec) return;
     lastTickRef.current = remainSec;
     sfx.play(remainSec <= 3 ? "tickUrgent" : "tick", { evenHidden: true });
-    if (remainSec <= 3) buzz(35);
+    if (remainSec <= 3) buzz();
   }, [remainSec, avail, pending, state.myPreAction]);
 
   // Keyboard: F fold, C check/call, R bet/raise, 1–8 quick sizes, ↑/↓ adjust the amount.
@@ -1516,6 +1517,7 @@ export function PokerTableView({
                         >
                           {amount}
                         </span>
+                        <Haptic />
                       </button>
                     );
                   })}
@@ -1543,9 +1545,10 @@ export function PokerTableView({
                       disabled={raiseTo <= avail.minBetOrRaiseTo}
                       aria-label={`减少 ${chipUnit}`}
                       title={`减少 ${chipUnit}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+                      className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
                     >
                       <Minus className="h-4 w-4" />
+                      <Haptic />
                     </button>
                     <input
                       type="number"
@@ -1568,9 +1571,10 @@ export function PokerTableView({
                       disabled={raiseTo >= avail.maxBetOrRaiseTo}
                       aria-label={`增加 ${chipUnit}`}
                       title={`增加 ${chipUnit}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+                      className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
                     >
                       <Plus className="h-4 w-4" />
+                      <Haptic />
                     </button>
                   </div>
               </div>
@@ -1586,35 +1590,38 @@ export function PokerTableView({
                   type="button"
                   disabled={actionsLocked}
                   onClick={() => handleActionClick("fold")}
-                  className={`rounded-2xl border border-slate-700 bg-slate-800 text-sm font-bold text-rose-300 hover:bg-rose-950/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("fold")}`}
+                  className={`relative rounded-2xl border border-slate-700 bg-slate-800 text-sm font-bold text-rose-300 hover:bg-rose-950/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("fold")}`}
                 >
                   {pending?.type === "fold"
                     ? "弃牌…"
                     : `弃牌${remainSec !== null ? ` (${remainSec}s)` : ""}`}
                   <Kbd k="F" />
+                  <Haptic />
                 </button>
                 {avail.canCheck ? (
                   <button
                     type="button"
                     disabled={actionsLocked}
                     onClick={() => handleActionClick("check")}
-                    className={`rounded-2xl bg-sky-600 text-sm font-bold text-white hover:bg-sky-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("check")}`}
+                    className={`relative rounded-2xl bg-sky-600 text-sm font-bold text-white hover:bg-sky-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("check")}`}
                   >
                     {pending?.type === "check" ? "过牌…" : "过牌"}
                     <Kbd k="C" />
+                    <Haptic />
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={actionsLocked}
                     onClick={() => handleActionClick("call")}
-                    className={`rounded-2xl bg-emerald-600 px-1 text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("call")}`}
+                    className={`relative rounded-2xl bg-emerald-600 px-1 text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:h-12${pendingRing("call")}`}
                   >
                     {avail.isAllInCall
                       ? `跟注 All-in (${avail.callAmount})`
                       : `跟注 ${avail.callAmount}`}
                     {pending?.type === "call" ? "…" : ""}
                     <Kbd k="C" />
+                    <Haptic />
                   </button>
                 )}
                 {avail.canBet || avail.canRaise ? (
@@ -1622,7 +1629,7 @@ export function PokerTableView({
                     type="button"
                     disabled={actionsLocked}
                     onClick={() => handleActionClick(avail.canBet ? "bet" : "raise", raiseTo)}
-                    className={`rounded-2xl bg-amber-500 px-1 text-sm font-extrabold text-slate-950 hover:bg-amber-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:col-span-2 dock:h-12${pendingRing("bet", "raise")}`}
+                    className={`relative rounded-2xl bg-amber-500 px-1 text-sm font-extrabold text-slate-950 hover:bg-amber-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base dock:col-span-2 dock:h-12${pendingRing("bet", "raise")}`}
                   >
                     {pending && (pending.type === "bet" || pending.type === "raise")
                       ? `${pending.label}…`
@@ -1632,6 +1639,7 @@ export function PokerTableView({
                           ? `下注 ${raiseTo}`
                           : `加注至 ${raiseTo}`}
                     <Kbd k="R" />
+                    <Haptic />
                   </button>
                 ) : (
                   <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 text-sm text-slate-500 dock:col-span-2 dock:h-12">
@@ -1648,10 +1656,11 @@ export function PokerTableView({
                   ).length < 2
                 }
                 onClick={() => onStartGame(state.handNumber)}
-                className="col-span-3 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base dock:col-span-2 dock:h-12"
+                className="relative col-span-3 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base dock:col-span-2 dock:h-12"
               >
                 <Play className="h-4 w-4 fill-current" />
                 {state.handNumber === 0 ? "开始发牌" : "立即下一局"}
+                <Haptic />
               </button>
             ) : canPreAct || preActionExecuting ? (
               (
@@ -1672,7 +1681,7 @@ export function PokerTableView({
                     disabled={!socketConnected || preActionExecuting}
                     onClick={() => togglePreAction(pre)}
                     title="预选操作：轮到你时由服务器立即执行，省去一次网络往返"
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-semibold transition disabled:opacity-50 sm:gap-2 sm:text-sm dock:h-11 ${
+                    className={`relative flex items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-semibold transition disabled:opacity-50 sm:gap-2 sm:text-sm dock:h-11 ${
                       pre.kind === "call_any" ? "dock:col-span-2" : ""
                     } ${
                       selected
@@ -1690,6 +1699,7 @@ export function PokerTableView({
                     {PRE_ACTION_LABELS[pre.kind]}
                     {pre.kind === "call" ? ` ${pre.amount}` : ""}
                     {selected && preActionExecuting ? " · 执行中…" : ""}
+                    <Haptic />
                   </button>
                 );
               })
