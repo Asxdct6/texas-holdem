@@ -212,15 +212,52 @@ describe("PokerTable regressions", () => {
       expect(table.getPlayer("c")!.preAction).toBeUndefined();
     });
 
-    it("are cleared when the street changes", () => {
+    /** Preflop: a calls then ticks check/fold, b calls then ticks call-any, c checks: flop. */
+    function flopWithPreActions() {
       const { table } = setupTable(3);
       table.startHand();
-      table.setPreAction("c", { kind: "check_fold" });
       table.act("a", "call");
+      table.setPreAction("a", { kind: "check_fold" });
       table.act("b", "call");
-      // c is now active; clear manually by acting
+      table.setPreAction("b", { kind: "call_any" });
       table.act("c", "check");
       expect(table.street).toBe("flop");
+      return table;
+    }
+
+    it("check/fold ticked after calling checks on the next street (used to be dropped)", () => {
+      const table = flopWithPreActions();
+      expect(table.getPlayer("a")!.preAction).toEqual({ kind: "check_fold" });
+      // Calls were chosen before seeing the flop: they end with the street.
+      expect(table.getPlayer("b")!.preAction).toBeUndefined();
+      table.act("b", "check");
+      table.act("c", "check");
+      expect(active(table).playerId).toBe("a");
+      expect(table.takePreActionDecision("a")).toEqual({ type: "check" });
+    });
+
+    it("a carried check/fold still folds to a bet on the next street", () => {
+      const table = flopWithPreActions();
+      table.act("b", "check");
+      table.act("c", "bet", 20);
+      expect(active(table).playerId).toBe("a");
+      expect(table.takePreActionDecision("a")).toEqual({ type: "fold" });
+    });
+
+    it("are cleared when the hand has no decisions left", () => {
+      const { table } = setupTable(3);
+      table.startHand();
+      table.act("a", "call");
+      table.act("b", "call");
+      table.act("c", "check");
+      while (table.street !== "river") {
+        for (const id of ["b", "c", "a"]) table.act(id, "check");
+      }
+      table.act("b", "check");
+      table.setPreAction("b", { kind: "check_fold" });
+      table.act("c", "check");
+      table.act("a", "check");
+      expect(table.street).toBe("showdown");
       for (const p of table.getOrderedPlayers()) expect(p.preAction).toBeUndefined();
     });
   });

@@ -239,4 +239,35 @@ describe("Latency handling (simulated 400ms RTT)", () => {
     );
     expect(done.players.find((p) => p.playerId === nextPlayer.playerId)!.currentBet).toBe(10);
   }, 15000);
+
+  it("checks for a player who ticked 过牌/弃牌 after calling, when the next street comes", async () => {
+    const { connect } = await boot({ ...LAG, preActionDelayMs: 50 });
+    const { clients } = await humanTable(connect, 3, { actionTimeoutSec: 30 });
+    const [host] = clients;
+    await emitAck(host.socket, "game:start");
+    let s = await waitForState(host, (st) => st.handNumber === 1 && st.activeSeat !== null);
+
+    // Preflop: the first player calls, then ticks 过牌/弃牌 while the others act.
+    const ticker = clientOnTurn(clients, s);
+    const name = me(ticker.state).nickname;
+    await emitAck(ticker.socket, "game:action", { type: "call", turnSeq: s.turnSeq });
+    s = await waitForState(host, (st) => st.turnSeq > s.turnSeq);
+    expect((await emitAck(ticker.socket, "game:preaction", { preAction: { kind: "check_fold" } })).ok).toBe(true);
+    for (const type of ["call", "check"]) {
+      const seq = s.turnSeq;
+      await emitAck(clientOnTurn(clients, s).socket, "game:action", { type, turnSeq: seq });
+      s = await waitForState(host, (st) => st.turnSeq > seq);
+    }
+    expect(s.street).toBe("flop");
+    expect(ticker.state.myPreAction).toEqual({ kind: "check_fold" });
+
+    // Flop: the others check; the ticker never sends an action, yet checks.
+    while (clientOnTurn(clients, s) !== ticker) {
+      const seq = s.turnSeq;
+      await emitAck(clientOnTurn(clients, s).socket, "game:action", { type: "check", turnSeq: seq });
+      s = await waitForState(host, (st) => st.turnSeq > seq);
+    }
+    const done = await waitForState(host, (st) => st.street === "turn");
+    expect(done.logs.filter((l) => l.text === `${name} 过牌`)).toHaveLength(1);
+  }, 15000);
 });
