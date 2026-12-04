@@ -14,6 +14,7 @@ import type {
   TogglePausePayload,
   UpdateConfigPayload,
 } from "@holdem/shared";
+import type { PublicUser } from "../auth/AuthService.js";
 import { GameError } from "../engine/errors.js";
 import { PokerTable, type TableHooks } from "../engine/PokerTable.js";
 import type { RoomLedgerStore } from "../storage/ledger.js";
@@ -56,6 +57,15 @@ interface RoomContext {
 interface SocketData {
   roomCode?: string;
   playerId?: string;
+  /** The signed-in account (set by the auth middleware; kept when the room binding changes). */
+  user?: PublicUser;
+  sessionId?: string;
+}
+
+/** socket.data without the room binding: who is connected stays known. */
+function identityOf(socket: Socket): SocketData {
+  const { user, sessionId } = (socket.data ?? {}) as SocketData;
+  return user ? { user, sessionId } : {};
 }
 
 export interface RoomManagerOptions {
@@ -172,7 +182,9 @@ export class RoomManager {
     }
 
     this.handle<CreateRoomPayload>(socket, "room:create", (payload): AuthSessionAck => {
-      const nickname = sanitizeNickname(payload?.nickname);
+      const account = identityOf(socket).user;
+      // With accounts the account name is the nickname.
+      const nickname = account ? account.name : sanitizeNickname(payload?.nickname);
       const roomCode = this.generateRoomCode();
       const password = payload?.password?.trim() || undefined;
 
@@ -197,6 +209,7 @@ export class RoomManager {
       const playerId = randomUUID();
       const sessionToken = randomBytes(24).toString("hex");
       const player = table.addPlayer(playerId, nickname, undefined, true);
+      if (account) player.userId = account.id;
       ctx.sessions.set(sessionToken, playerId);
       this.ledger.recordBuyIn(
         roomCode,
@@ -214,11 +227,26 @@ export class RoomManager {
 
     this.handle<JoinRoomPayload>(socket, "room:join", (payload): AuthSessionAck => {
       const roomCode = (payload?.roomCode ?? "").trim().toUpperCase();
-      const nickname = sanitizeNickname(payload?.nickname);
+      const account = identityOf(socket).user;
       const ctx = this.rooms.get(roomCode);
       if (!ctx) {
         throw new Error("房间不存在，请检查房间号");
       }
+      // This account already has a seat here (another device, or this browser lost its room
+      // session): take that seat over instead of sitting down twice.
+      const mine = account
+        ? ctx.table.getOrderedPlayers().find((p) => p.userId === account.id && !p.leaving)
+        : undefined;
+      if (mine) {
+        const sessionToken = randomBytes(24).toString("hex");
+        ctx.sessions.set(sessionToken, mine.playerId);
+        mine.connected = true;
+        ctx.lastActivityAt = Date.now();
+        this.bindSocketToPlayer(socket, ctx, mine.playerId);
+        this.broadcastRoom(ctx);
+        return { ok: true, roomCode, playerId: mine.playerId, sessionToken };
+      }
+      const nickname = account ? account.name : sanitizeNickname(payload?.nickname);
       if (ctx.password && ctx.password !== (payload?.password ?? "")) {
         throw new Error("房间密码错误");
       }
@@ -239,6 +267,7 @@ export class RoomManager {
         payload?.seatIndex,
         false,
       );
+      if (account) player.userId = account.id;
       ctx.sessions.set(sessionToken, playerId);
       ctx.lastActivityAt = Date.now();
       this.ledger.recordBuyIn(
@@ -270,6 +299,12 @@ export class RoomManager {
       if (!player || player.leaving) {
         throw new Error("玩家已离开房间");
       }
+      const account = identityOf(socket).user;
+      if (account && player.userId && player.userId !== account.id) {
+        throw new Error("这个座位属于另一个账号");
+      }
+      // A seat taken before accounts were turned on now belongs to whoever holds its token.
+      if (account && !player.userId) player.userId = account.id;
 
       player.connected = true;
       ctx.lastActivityAt = Date.now();
@@ -370,7 +405,7 @@ export class RoomManager {
           table.addLog("房主暂停了自动下一局", "system");
         } else {
           table.phase = "playing";
-          table.addLog("房主恢复了自动发牌", "system");
+          table.addLog("房主恢复了自动下一局", "system");
         }
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
@@ -385,7 +420,7 @@ export class RoomManager {
         typeof payload?.turnSeq === "number" &&
         payload.turnSeq !== table.turnSeq
       ) {
-        throw new GameError("STALE", "牌桌状态已更新，本次操作已忽略");
+        throw new GameError("STALE", "局面已更新，本次操作已忽略");
       }
       table.act(player.playerId, payload?.type, payload?.amount);
       ctx.lastActivityAt = Date.now();
@@ -568,19 +603,19 @@ export class RoomManager {
     const ctx = this.rooms.get(data.roomCode);
     const player = ctx?.table.getPlayer(data.playerId);
     if (!ctx || !player || player.leaving) {
-      socket.data = {};
+      socket.data = identityOf(socket);
       return;
     }
     // Still holding a valid session? (A kick or leave deletes the player's session tokens.)
     const hasSession = Array.from(ctx.sessions.values()).includes(player.playerId);
     if (!hasSession) {
-      socket.data = {};
+      socket.data = identityOf(socket);
       return;
     }
     // Another tab/device took over meanwhile: don't steal the seat back silently.
     const current = ctx.playerSockets.get(player.playerId);
     if (current && current !== socket.id && this.io.sockets.sockets.has(current)) {
-      socket.data = {};
+      socket.data = identityOf(socket);
       socket.emit("room:replaced", { reason: "你的账号已在其他标签页或设备重连" });
       return;
     }
@@ -603,7 +638,7 @@ export class RoomManager {
       const prevSock = this.io.sockets.sockets.get(prevSocketId);
       if (prevSock) {
         prevSock.leave(ctx.table.roomCode);
-        prevSock.data = {};
+        prevSock.data = identityOf(prevSock);
         prevSock.emit("room:replaced", {
           reason: "你的账号已在其他标签页或设备重连",
         });
@@ -616,7 +651,7 @@ export class RoomManager {
       roomCode: ctx.table.roomCode,
       playerId,
     });
-    socket.data = { roomCode: ctx.table.roomCode, playerId } satisfies SocketData;
+    socket.data = { ...identityOf(socket), roomCode: ctx.table.roomCode, playerId } satisfies SocketData;
     socket.join(ctx.table.roomCode);
   }
 
@@ -626,7 +661,7 @@ export class RoomManager {
       socket.leave(prev.roomCode);
       this.socketMeta.delete(socket.id);
     }
-    socket.data = {};
+    socket.data = identityOf(socket);
   }
 
   private requireSocketContext(socket: Socket) {

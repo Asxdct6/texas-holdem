@@ -12,6 +12,13 @@ import {
   readLatencySimFromEnv,
   type LatencySimOptions,
 } from "./net/latencySim.js";
+import { AuthService, AuthStore } from "./auth/AuthService.js";
+import {
+  authRoutes,
+  disconnectSessions,
+  handshakeFromHere,
+  installSocketAuth,
+} from "./auth/http.js";
 import { renderInstallPage } from "./net/installPage.js";
 import {
   createDualProtocolServer,
@@ -37,6 +44,11 @@ export async function createAppServer(
     /** Save open rooms in the data directory and restore them on start. Default true. */
     persistRooms?: boolean;
     /**
+     * Accounts: only signed-in players can play (invite links, see auth/AuthService.ts).
+     * Default on; AUTH=off turns it off.
+     */
+    auth?: boolean;
+    /**
      * Where server.key / server.crt / ca.crt are (default: `tls/` in the data directory). With
      * them the port speaks HTTPS, and plain HTTP only offers the certificate install page.
      */
@@ -52,6 +64,9 @@ export async function createAppServer(
   const ledger = new RoomLedgerStore(dataDir);
   await ledger.init();
 
+  const authOn = options?.auth ?? process.env.AUTH !== "off";
+  const auth = authOn ? new AuthService(new AuthStore(dataDir)) : undefined;
+
   const tls = loadTls(options?.tlsDir ?? process.env.TLS_DIR ?? path.join(dataDir, "tls"));
   let server: net.Server;
   let ioServer: http.Server;
@@ -66,6 +81,8 @@ export async function createAppServer(
   }
 
   const io = new Server(ioServer, {
+    // With accounts the session cookie opens the socket: a page on another site must not.
+    allowRequest: auth ? (req, cb) => cb(null, handshakeFromHere(req)) : undefined,
     cors:
       process.env.NODE_ENV === "production"
         ? undefined
@@ -96,7 +113,15 @@ export async function createAppServer(
     preActionDelayMs: options?.preActionDelayMs,
     store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
   });
+  if (auth) installSocketAuth(io, auth);
   io.on("connection", (socket) => {
+    // A connection restored by Socket.IO recovery skips the auth middleware: make sure the
+    // session it was opened with still exists (not logged out or disabled meanwhile).
+    if (auth && socket.recovered && !auth.isSessionActive(socket.data.sessionId)) {
+      socket.emit("auth:ended");
+      socket.disconnect(true);
+      return;
+    }
     // Heartbeat + clock sync: the client estimates its offset to the server clock from the
     // lowest-RTT samples, so turn countdowns don't depend on the player's device clock.
     socket.on("net:ping", (cb?: (ack: PingAck) => void) => {
@@ -119,6 +144,14 @@ export async function createAppServer(
   app.get("/api/server-info", (_req, res) => {
     res.set("Cache-Control", "no-store").json({ ok: true, certExpiresAt: tls?.certExpiresAt ?? null });
   });
+
+  app.use(
+    "/api",
+    authRoutes(auth, {
+      onSessionsEnded: (match) => disconnectSessions(io, match),
+      adminExtras: () => ({ certExpiresAt: tls?.certExpiresAt ?? null }),
+    }),
+  );
 
   // The certificate install page: on plain HTTP for every page once HTTPS is on (devices that
   // already trust the root are forwarded), and at /ca/ over HTTPS to set up another device.
@@ -153,6 +186,19 @@ export async function createAppServer(
     });
   }
 
+  if (auth) {
+    const first = auth.bootstrap();
+    if (first) {
+      console.log(
+        `[Auth] 还没有管理员：一次性的管理员邀请链接已写入 ${first.file}（在服务器上查看）`,
+      );
+      if (process.env.NODE_ENV !== "production") {
+        console.log(`[Auth] 开发环境：http://localhost:5173/invite/${first.code}`);
+      }
+    }
+  } else {
+    console.log("[Auth] 账号功能已关闭（AUTH=off）：任何人都可以进入");
+  }
   if (tls) {
     const days = Math.floor((tls.certExpiresAt - Date.now()) / 86_400_000);
     const msg = `[TLS] HTTPS 已启用，服务器证书还有 ${days} 天到期`;
@@ -164,9 +210,11 @@ export async function createAppServer(
         `[TLS] 证书的密钥已不推荐使用（${tls.weakKeys.join("，")}）：请用新版 scripts/tls/holdem-ca.sh rotate 换成 P-384`,
       );
     }
+  } else if (auth && process.env.NODE_ENV === "production") {
+    console.warn("[TLS] 没有找到证书，登录信息以明文传输。见 README「HTTPS」");
   }
 
-  return { app, server, io, roomManager, ledger, tls };
+  return { app, server, io, roomManager, ledger, auth, tls };
 }
 
 function sendInstallPage(res: express.Response, tls: TlsMaterial | null): void {
@@ -203,7 +251,7 @@ const isMain =
 
 if (isMain) {
   createAppServer()
-    .then(({ server, io, roomManager, ledger, tls }) => {
+    .then(({ server, io, roomManager, ledger, auth, tls }) => {
       server.listen(PORT, HOST, () => {
         console.log(
           `[Holdem Server] listening on ${tls ? "https" : "http"}://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
@@ -225,6 +273,7 @@ if (isMain) {
         }
         roomManager.destroy();
         await ledger.flushAll();
+        await auth?.flush();
         if (tls) server.close();
         io.close(() => process.exit(0));
       };

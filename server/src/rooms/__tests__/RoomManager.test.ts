@@ -53,6 +53,7 @@ describe("RoomManager & Socket.IO Integration", () => {
   it("supports password room creation, anti-cheat card isolation, reconnect, and ledger persistence", async () => {
     const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-test-"));
     const { server, io, roomManager, ledger } = await createAppServer({
+      auth: false,
       dataDir: tmpData,
       serveClient: false,
     });
@@ -185,6 +186,7 @@ describe("RoomManager & Socket.IO Integration", () => {
   it("supports adding bots up to 9 players, automated bot turns, and one-click game restart", async () => {
     const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-bot-test-"));
     const { server, io, roomManager, ledger } = await createAppServer({
+      auth: false,
       dataDir: tmpData,
       serveClient: false,
       botDelayMs: 20,

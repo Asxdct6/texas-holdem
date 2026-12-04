@@ -16,14 +16,97 @@ import {
   saveSession,
   socket,
 } from "./socket";
-import { startNetMonitor, useNetStatus } from "./net";
+import { setConnectionWanted, startNetMonitor, useNetStatus } from "./net";
+import { authApi, type AuthUser } from "./auth";
 import { fetchCertExpiresAt } from "./site";
+import { AdminPanel, ChangePasswordModal } from "./components/AccountModals";
+import { LinkScreen, LoginScreen, Splash } from "./components/AuthScreens";
 import { Lobby } from "./components/Lobby";
 import { PokerTableView } from "./components/PokerTableView";
 
 const REQUEST_TIMEOUT_MS = 10000;
 
+type Route = { kind: "main" } | { kind: "invite" | "reset"; code: string };
+
+function parseRoute(): Route {
+  const m = /^\/(invite|reset)\/([A-Za-z0-9_-]{10,64})\/?$/.exec(window.location.pathname);
+  return m ? { kind: m[1] as "invite" | "reset", code: m[2] } : { kind: "main" };
+}
+
+type AuthState =
+  | { status: "loading" }
+  | { status: "error"; error: string }
+  | { status: "anon"; setupRequired: boolean; notice?: string }
+  | { status: "in"; user: AuthUser | null };
+
+/**
+ * Who is playing: a signed-in account (invite links + long-lived cookie), or a guest when the
+ * server runs with accounts off. The game connects only after that is settled.
+ */
 export function App() {
+  const [route, setRoute] = useState<Route>(parseRoute);
+  const [auth, setAuth] = useState<AuthState>({ status: "loading" });
+
+  const check = useCallback(async () => {
+    setAuth({ status: "loading" });
+    const res = await authApi.me();
+    if (res.ok) setAuth({ status: "in", user: res.authDisabled ? null : res.user });
+    else if (res.status === 401) setAuth({ status: "anon", setupRequired: Boolean(res.setupRequired) });
+    else setAuth({ status: "error", error: res.error });
+  }, []);
+
+  useEffect(() => {
+    if (route.kind === "main") void check();
+  }, [route.kind, check]);
+
+  // Stable: the game's connection effect depends on it.
+  const signedOut = useCallback(
+    (notice?: string) => setAuth({ status: "anon", setupRequired: false, notice }),
+    [],
+  );
+
+  const signedIn = (user: AuthUser) => {
+    if (route.kind !== "main") {
+      window.history.replaceState(null, "", "/");
+      setRoute({ kind: "main" });
+    }
+    setAuth({ status: "in", user });
+  };
+
+  if (route.kind !== "main") {
+    return (
+      <LinkScreen
+        kind={route.kind}
+        code={route.code}
+        onSignedIn={signedIn}
+        onCancel={() => {
+          window.history.replaceState(null, "", "/");
+          setRoute({ kind: "main" });
+        }}
+      />
+    );
+  }
+  switch (auth.status) {
+    case "loading":
+      return <Splash />;
+    case "error":
+      return <Splash error={auth.error} onRetry={check} />;
+    case "anon":
+      return <LoginScreen setupRequired={auth.setupRequired} notice={auth.notice} onSignedIn={signedIn} />;
+    case "in":
+      return <GameApp account={auth.user} onSignedOut={signedOut} />;
+  }
+}
+
+function GameApp({
+  account,
+  onSignedOut,
+}: {
+  /** null: accounts are off on this server (guests pick a nickname). */
+  account: AuthUser | null;
+  onSignedOut: (notice?: string) => void;
+}) {
+  const [accountModal, setAccountModal] = useState<"admin" | "password" | null>(null);
   const [certExpiresAt, setCertExpiresAt] = useState<number | null>(null);
   const [roomState, setRoomState] = useState<RoomStateView | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -84,6 +167,33 @@ export function App() {
         },
       );
   }, []);
+
+  // Connect for as long as this player is signed in.
+  useEffect(() => {
+    setConnectionWanted(true);
+    socket.connect();
+    const onConnectError = (err: Error) => {
+      if (err.message === "unauthorized") onSignedOut("登录已失效，请重新登录");
+    };
+    const onEnded = () => {
+      clearSession();
+      onSignedOut("你已在别处退出登录，或账号被管理员停用");
+    };
+    socket.on("connect_error", onConnectError);
+    socket.on("auth:ended", onEnded);
+    return () => {
+      socket.off("connect_error", onConnectError);
+      socket.off("auth:ended", onEnded);
+      setConnectionWanted(false);
+      socket.disconnect();
+    };
+  }, [onSignedOut]);
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    clearSession();
+    onSignedOut();
+  };
 
   useEffect(() => {
     void fetchCertExpiresAt().then(setCertExpiresAt);
@@ -280,13 +390,23 @@ export function App() {
         <Lobby
           initialRoomCode={queryRoomCode ?? saved?.roomCode ?? ""}
           initialNickname={saved?.nickname ?? ""}
+          account={account}
           certExpiresAt={certExpiresAt}
+          onOpenAdmin={() => setAccountModal("admin")}
+          onChangePassword={() => setAccountModal("password")}
+          onLogout={handleLogout}
           connecting={connecting}
           error={error}
           onCreate={handleCreate}
           onJoin={handleJoin}
           onResume={replaced && saved ? handleResumeHere : undefined}
         />
+      )}
+      {account && accountModal === "admin" && (
+        <AdminPanel me={account} onClose={() => setAccountModal(null)} />
+      )}
+      {account && accountModal === "password" && (
+        <ChangePasswordModal user={account} onClose={() => setAccountModal(null)} />
       )}
     </div>
   );

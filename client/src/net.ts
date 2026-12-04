@@ -112,6 +112,12 @@ function checkLink(): void {
 }
 
 let started = false;
+/** False while signed out: nothing (coming back to the tab, a restart) reconnects the socket. */
+let connectionWanted = false;
+
+export function setConnectionWanted(wanted: boolean): void {
+  connectionWanted = wanted;
+}
 
 export function startNetMonitor(): void {
   if (started) return;
@@ -132,7 +138,7 @@ export function startNetMonitor(): void {
     pingSentAt = null;
     update({ connected: false, degraded: false });
     // A server shutting down may close us "on purpose", which Socket.IO does not retry by itself.
-    if (reason === "io server disconnect" && status.restarting) {
+    if (reason === "io server disconnect" && status.restarting && connectionWanted) {
       window.setTimeout(() => socket.connect(), 1000);
     }
   });
@@ -146,7 +152,7 @@ export function startNetMonitor(): void {
 
   // Coming back to the tab / network: check the link right away instead of waiting.
   const wake = () => {
-    if (document.visibilityState === "hidden") return;
+    if (document.visibilityState === "hidden" || !connectionWanted) return;
     if (!socket.connected && !socket.active) socket.connect();
     else pingNow();
   };
