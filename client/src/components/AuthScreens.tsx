@@ -69,13 +69,27 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export function LoginScreen({
   setupRequired,
+  sharedEntrance,
   notice,
   onSignedIn,
 }: {
   setupRequired: boolean;
+  /** A shared entrance exists (unknown after logging out: asked here). */
+  sharedEntrance?: boolean;
   notice?: string;
   onSignedIn: (user: AuthUser) => void;
 }) {
+  const [shared, setShared] = useState(sharedEntrance);
+  useEffect(() => {
+    if (sharedEntrance !== undefined) return;
+    let live = true;
+    void authApi.me().then((res) => {
+      if (live && !res.ok) setShared(Boolean(res.sharedEntrance));
+    });
+    return () => {
+      live = false;
+    };
+  }, [sharedEntrance]);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -131,7 +145,13 @@ export function LoginScreen({
         </button>
       </form>
       <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">
-        还没有账号？请向管理员要一个邀请链接。
+        {shared ? (
+          <>
+            没有个人账号？用群里发的公共账号登录，进来后再填你自己的昵称；也可以向管理员要一个邀请链接。
+          </>
+        ) : (
+          <>还没有账号？请向管理员要一个邀请链接。</>
+        )}
         <br />
         忘了密码也找管理员，他可以发你一个重设密码的链接。
       </p>

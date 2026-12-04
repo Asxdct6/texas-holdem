@@ -130,6 +130,7 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
         error: "请先登录",
         // No accounts yet: the first admin invite is waiting in the data directory.
         setupRequired: !auth.hasUsers(),
+        sharedEntrance: auth.hasSharedEntrance(),
       });
       return;
     }
@@ -219,6 +220,22 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
     wrap((req, res) => {
       const ended = auth.updateUser(admin(req, res).user, param(req, "id"), req.body ?? {});
       if (ended) opts.onSessionsEnded({ userId: param(req, "id") });
+      return {};
+    }),
+  );
+
+  router.post(
+    "/admin/shared",
+    wrap(async (req, res) => ({
+      user: await auth.createSharedAccount(admin(req, res).user, req.body?.name, req.body?.password),
+    })),
+  );
+
+  router.post(
+    "/admin/users/:id/password",
+    wrap(async (req, res) => {
+      await auth.setSharedPassword(admin(req, res).user, param(req, "id"), req.body?.password);
+      opts.onSessionsEnded({ userId: param(req, "id") });
       return {};
     }),
   );

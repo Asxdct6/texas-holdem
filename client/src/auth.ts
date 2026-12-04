@@ -4,6 +4,8 @@ export interface AuthUser {
   id: string;
   name: string;
   isAdmin: boolean;
+  /** A shared entrance: each device picks its own nickname and sits as a guest. */
+  isShared?: boolean;
 }
 
 export interface InviteInfo {
@@ -19,6 +21,8 @@ export interface MemberSummary extends AuthUser {
   createdAt: number;
   lastSeenAt?: number;
   invitedByName?: string;
+  /** Devices signed in right now. */
+  devices?: number;
 }
 
 export interface PendingInvite {
@@ -61,7 +65,9 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<ApiR
 
 export const authApi = {
   me: () =>
-    api<MeInfo>("GET", "/api/auth/me") as Promise<ApiResult<MeInfo> & { setupRequired?: boolean }>,
+    api<MeInfo>("GET", "/api/auth/me") as Promise<
+      ApiResult<MeInfo> & { setupRequired?: boolean; sharedEntrance?: boolean }
+    >,
   login: (name: string, password: string) => api<{ user: AuthUser }>("POST", "/api/auth/login", { name, password }),
   logout: () => api<object>("POST", "/api/auth/logout", {}),
   invite: (code: string) => api<{ invite: InviteInfo }>("GET", `/api/auth/invite/${encodeURIComponent(code)}`),
@@ -76,6 +82,10 @@ export const authApi = {
   revokeInvite: (id: string) => api<object>("DELETE", `/api/admin/invites/${encodeURIComponent(id)}`),
   updateUser: (id: string, patch: { disabled?: boolean; isAdmin?: boolean }) =>
     api<object>("PATCH", `/api/admin/users/${encodeURIComponent(id)}`, patch),
+  createShared: (name: string, password: string) =>
+    api<{ user: AuthUser }>("POST", "/api/admin/shared", { name, password }),
+  setSharedPassword: (id: string, password: string) =>
+    api<object>("POST", `/api/admin/users/${encodeURIComponent(id)}/password`, { password }),
   resetLink: (id: string) =>
     api<{ code: string; expiresAt: number; userName: string }>(
       "POST",

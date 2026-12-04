@@ -28,9 +28,15 @@ export interface PublicUser {
   id: string;
   name: string;
   isAdmin: boolean;
+  /**
+   * A shared entrance: everyone who knows its password signs in with it, and each device then
+   * plays under a nickname of its own (a guest seat, not tied to the account).
+   */
+  isShared: boolean;
 }
 
-interface UserRecord extends PublicUser {
+interface UserRecord extends Omit<PublicUser, "isShared"> {
+  shared?: boolean;
   passwordHash: string;
   createdAt: number;
   invitedBy?: string;
@@ -211,6 +217,8 @@ export interface UserSummary extends PublicUser {
   createdAt: number;
   lastSeenAt?: number;
   invitedByName?: string;
+  /** Devices signed in right now (shown for shared entrances: how far the password has spread). */
+  devices: number;
 }
 
 export interface InviteSummary {
@@ -294,13 +302,34 @@ export class AuthService {
   }
 
   listUsers(): UserSummary[] {
+    const now = this.now();
     return this.data.users.map((u) => ({
       ...toPublic(u),
       disabled: Boolean(u.disabled),
       createdAt: u.createdAt,
       lastSeenAt: u.lastSeenAt,
       invitedByName: u.invitedBy ? this.userById(u.invitedBy)?.name : undefined,
+      devices: this.data.sessions.filter((s) => s.userId === u.id && s.expiresAt > now).length,
     }));
+  }
+
+  /** Is there a shared entrance anyone can use (the login page then says so)? */
+  hasSharedEntrance(): boolean {
+    return this.data.users.some((u) => u.shared && !u.disabled);
+  }
+
+  /**
+   * The nickname a guest from a shared entrance plays under: cleaned like account names, and never
+   * the name of an account, so nobody sits down as someone else.
+   */
+  guestName(raw: unknown): string {
+    const name = cleanName(raw);
+    if (!name) throw new AuthError("BAD_NAME", "请输入你的昵称");
+    checkName(name);
+    if (this.userByName(name)) {
+      throw new AuthError("NAME_TAKEN", `“${name}”是已注册账号的名字，请换一个昵称`);
+    }
+    return name;
   }
 
   listInvites(): InviteSummary[] {
@@ -397,6 +426,8 @@ export class AuthService {
   async changePassword(userId: string, current: unknown, next: unknown, keepSessionId: string): Promise<void> {
     const user = this.userById(userId);
     if (!user) throw new AuthError("UNAUTHENTICATED", "请先登录", 401);
+    // Otherwise one person could lock everyone else out of the shared entrance.
+    if (user.shared) throw new AuthError("SHARED", "公共账号的密码只能由管理员修改", 403);
     if (typeof current !== "string" || !(await verifyPassword(current, user.passwordHash))) {
       throw new AuthError("BAD_LOGIN", "当前密码不对", 400);
     }
@@ -414,10 +445,47 @@ export class AuthService {
     return this.addInvite({ kind: "register", admin: Boolean(opts.admin), createdBy: by.id, ttl: INVITE_TTL_MS });
   }
 
+  /** A shared entrance (see PublicUser.isShared), made by an admin with a password to pass around. */
+  async createSharedAccount(by: PublicUser, rawName: unknown, password: unknown): Promise<PublicUser> {
+    this.requireAdmin(by);
+    const name = cleanName(rawName);
+    checkName(name);
+    checkPassword(password);
+    if (this.userByName(name)) throw new AuthError("NAME_TAKEN", "这个名字已经有人用了，换一个吧");
+    const passwordHash = await hashPassword(password);
+    if (this.userByName(name)) throw new AuthError("NAME_TAKEN", "这个名字已经有人用了，换一个吧");
+    const now = this.now();
+    const user: UserRecord = {
+      id: randomUUID(),
+      name,
+      isAdmin: false,
+      shared: true,
+      passwordHash,
+      createdAt: now,
+      invitedBy: by.id,
+    };
+    this.data.users.push(user);
+    this.persist();
+    return toPublic(user);
+  }
+
+  /** New password for a shared entrance: every device signed in with it is signed out. */
+  async setSharedPassword(by: PublicUser, userId: string, password: unknown): Promise<void> {
+    this.requireAdmin(by);
+    const user = this.userById(userId);
+    if (!user) throw new AuthError("NOT_FOUND", "找不到这个账号", 404);
+    if (!user.shared) throw new AuthError("NOT_SHARED", "个人账号请发重设密码链接，由本人设置");
+    checkPassword(password);
+    user.passwordHash = await hashPassword(password);
+    this.data.sessions = this.data.sessions.filter((s) => s.userId !== user.id);
+    this.persist();
+  }
+
   createResetLink(by: PublicUser, userId: string): { code: string; expiresAt: number; userName: string } {
     this.requireAdmin(by);
     const user = this.userById(userId);
     if (!user) throw new AuthError("NOT_FOUND", "找不到这个成员", 404);
+    if (user.shared) throw new AuthError("SHARED", "公共账号由管理员直接改密码");
     if (user.disabled) throw new AuthError("DISABLED", "先恢复这个账号，再重设密码");
     // Only the newest reset link works.
     this.data.invites = this.data.invites.filter((i) => !(i.kind === "reset" && i.userId === userId && !i.usedAt));
@@ -440,6 +508,7 @@ export class AuthService {
     if (!user) throw new AuthError("NOT_FOUND", "找不到这个成员", 404);
     const disabled = typeof patch.disabled === "boolean" ? patch.disabled : Boolean(user.disabled);
     const isAdmin = typeof patch.isAdmin === "boolean" ? patch.isAdmin : user.isAdmin;
+    if (user.shared && isAdmin) throw new AuthError("SHARED", "公共账号不能当管理员");
     if (user.id === by.id && (disabled || !isAdmin)) {
       throw new AuthError("SELF", "不能停用自己或取消自己的管理员身份，请让另一位管理员操作");
     }
@@ -590,5 +659,5 @@ export class AuthService {
 }
 
 function toPublic(u: UserRecord): PublicUser {
-  return { id: u.id, name: u.name, isAdmin: u.isAdmin };
+  return { id: u.id, name: u.name, isAdmin: u.isAdmin, isShared: Boolean(u.shared) };
 }

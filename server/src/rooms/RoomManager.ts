@@ -68,6 +68,12 @@ function identityOf(socket: Socket): SocketData {
   return user ? { user, sessionId } : {};
 }
 
+/** The account a seat belongs to: personal accounts only (a shared entrance seats guests). */
+function seatOwner(socket: Socket): PublicUser | undefined {
+  const user = identityOf(socket).user;
+  return user && !user.isShared ? user : undefined;
+}
+
 export interface RoomManagerOptions {
   /** Fixed bot "thinking" delay (tests). Defaults to 500–850ms. */
   botDelayMs?: number;
@@ -83,6 +89,11 @@ export interface RoomManagerOptions {
    * throw everyone out mid-game. Rooms are restored from it when the manager starts.
    */
   store?: RoomStore;
+  /**
+   * Checks the nickname a guest from a shared entrance typed (accounts on): returns it cleaned, or
+   * throws when it is unusable, e.g. the name of an account.
+   */
+  guestName?: (raw: unknown) => string;
 }
 
 const RUNOUT_STEP_MS = 950;
@@ -182,9 +193,8 @@ export class RoomManager {
     }
 
     this.handle<CreateRoomPayload>(socket, "room:create", (payload): AuthSessionAck => {
-      const account = identityOf(socket).user;
-      // With accounts the account name is the nickname.
-      const nickname = account ? account.name : sanitizeNickname(payload?.nickname);
+      const who = this.seatIdentity(socket, payload?.nickname);
+      const nickname = who.nickname;
       const roomCode = this.generateRoomCode();
       const password = payload?.password?.trim() || undefined;
 
@@ -209,7 +219,8 @@ export class RoomManager {
       const playerId = randomUUID();
       const sessionToken = randomBytes(24).toString("hex");
       const player = table.addPlayer(playerId, nickname, undefined, true);
-      if (account) player.userId = account.id;
+      if (who.userId) player.userId = who.userId;
+      if (who.guest) player.guest = true;
       ctx.sessions.set(sessionToken, playerId);
       this.ledger.recordBuyIn(
         roomCode,
@@ -227,7 +238,7 @@ export class RoomManager {
 
     this.handle<JoinRoomPayload>(socket, "room:join", (payload): AuthSessionAck => {
       const roomCode = (payload?.roomCode ?? "").trim().toUpperCase();
-      const account = identityOf(socket).user;
+      const account = seatOwner(socket);
       const ctx = this.rooms.get(roomCode);
       if (!ctx) {
         throw new Error("房间不存在，请检查房间号");
@@ -246,7 +257,8 @@ export class RoomManager {
         this.broadcastRoom(ctx);
         return { ok: true, roomCode, playerId: mine.playerId, sessionToken };
       }
-      const nickname = account ? account.name : sanitizeNickname(payload?.nickname);
+      const who = this.seatIdentity(socket, payload?.nickname);
+      const nickname = who.nickname;
       if (ctx.password && ctx.password !== (payload?.password ?? "")) {
         throw new Error("房间密码错误");
       }
@@ -267,7 +279,8 @@ export class RoomManager {
         payload?.seatIndex,
         false,
       );
-      if (account) player.userId = account.id;
+      if (who.userId) player.userId = who.userId;
+      if (who.guest) player.guest = true;
       ctx.sessions.set(sessionToken, playerId);
       ctx.lastActivityAt = Date.now();
       this.ledger.recordBuyIn(
@@ -299,12 +312,13 @@ export class RoomManager {
       if (!player || player.leaving) {
         throw new Error("玩家已离开房间");
       }
-      const account = identityOf(socket).user;
-      if (account && player.userId && player.userId !== account.id) {
+      // An account's seat is only ever its own (not even a shared entrance on the same device).
+      const owner = seatOwner(socket);
+      if (identityOf(socket).user && player.userId && player.userId !== owner?.id) {
         throw new Error("这个座位属于另一个账号");
       }
       // A seat taken before accounts were turned on now belongs to whoever holds its token.
-      if (account && !player.userId) player.userId = account.id;
+      if (owner && !player.userId && !player.guest) player.userId = owner.id;
 
       player.connected = true;
       ctx.lastActivityAt = Date.now();
@@ -595,6 +609,18 @@ export class RoomManager {
         }
       });
     });
+  }
+
+  /**
+   * Who sits down: a personal account under its own name, or a guest under the nickname they typed
+   * (accounts off, or signed in through a shared entrance).
+   */
+  private seatIdentity(socket: Socket, rawNickname: unknown): { nickname: string; userId?: string; guest?: true } {
+    const user = identityOf(socket).user;
+    if (user && !user.isShared) return { nickname: user.name, userId: user.id };
+    const check = this.options.guestName ?? sanitizeNickname;
+    const nickname = check(rawNickname);
+    return user ? { nickname, guest: true } : { nickname };
   }
 
   private restoreRecoveredSocket(socket: Socket): void {
@@ -980,7 +1006,7 @@ export class RoomManager {
   }
 }
 
-function sanitizeNickname(raw?: string): string {
+function sanitizeNickname(raw?: unknown): string {
   const name = (typeof raw === "string" ? raw : "").trim().slice(0, 16);
   if (!name) {
     throw new Error("请输入玩家昵称");

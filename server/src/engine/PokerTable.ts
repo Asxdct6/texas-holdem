@@ -48,6 +48,8 @@ export interface InternalPlayer {
   preAction?: PreAction;
   /** The account sitting here (accounts on); never sent to clients. */
   userId?: string;
+  /** Sat down through a shared entrance under a nickname of their own (shown as 游客). */
+  guest?: boolean;
 }
 
 export interface HandFinishedEvent {
@@ -1339,6 +1341,7 @@ export class PokerTable {
         bestCards: shouldRevealAtShowdown ? p.bestCards : undefined,
         totalBuyIn: p.totalBuyIn,
         leaving: p.leaving || undefined,
+        guest: p.guest || undefined,
       };
     });
 

@@ -4,10 +4,23 @@ import type { CreateRoomPayload, JoinRoomPayload } from "@holdem/shared";
 import type { AuthUser } from "../auth";
 import { shareableUrl } from "../site";
 
+/** The nickname this device last played under from a shared entrance. */
+const NICKNAME_KEY = "holdem_nickname_v1";
+function savedNickname(): string {
+  try {
+    return localStorage.getItem(NICKNAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 interface LobbyProps {
   initialRoomCode?: string;
   initialNickname?: string;
-  /** Signed-in account (its name is the nickname); null when the server runs without accounts. */
+  /**
+   * Signed-in account (its name is the nickname, except a shared entrance's: then each device picks
+   * one); null when the server runs without accounts.
+   */
   account?: AuthUser | null;
   /** HTTPS certificate expiry: a month before, everyone is told they will reinstall it. */
   certExpiresAt?: number | null;
@@ -39,8 +52,13 @@ export function Lobby({
   const [tab, setTab] = useState<"join" | "create">(
     initialRoomCode ? "join" : "create",
   );
-  const [guestNickname, setNickname] = useState(initialNickname);
-  const nickname = account ? account.name : guestNickname;
+  // Accounts off or a shared entrance: the player picks a nickname.
+  const picksNickname = !account || Boolean(account.isShared);
+  const [guestNickname, setNickname] = useState(() =>
+    // A room session left by a personal account here would suggest that account's name.
+    account?.isShared ? savedNickname() : initialNickname,
+  );
+  const nickname = picksNickname ? guestNickname : account!.name;
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [password, setPassword] = useState("");
 
@@ -56,6 +74,13 @@ export function Lobby({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (account?.isShared) {
+      try {
+        localStorage.setItem(NICKNAME_KEY, nickname.trim());
+      } catch {
+        /* private mode: asked again next time */
+      }
+    }
     if (tab === "create") {
       onCreate({
         nickname,
@@ -94,6 +119,9 @@ export function Lobby({
                 <ShieldCheck className="h-3 w-3" />
                 管理员
               </span>
+            )}
+            {account.isShared && (
+              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">公共账号</span>
             )}
             <div className="ml-auto flex items-center gap-1">
               {account.isAdmin && onOpenAdmin && (
@@ -176,9 +204,9 @@ export function Lobby({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {!account && (
+          {picksNickname && (
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">玩家昵称</span>
+              <span className="text-xs font-medium text-slate-300">{account?.isShared ? "你的昵称" : "玩家昵称"}</span>
               <input
                 type="text"
                 required
@@ -188,6 +216,11 @@ export function Lobby({
                 onChange={(e) => setNickname(e.target.value)}
                 className="w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               />
+              {account?.isShared && (
+                <span className="block text-[11px] leading-relaxed text-slate-500">
+                  用公共账号进来的，牌桌上显示这个昵称（带“游客”标记）；不能和已注册的账号重名。
+                </span>
+              )}
             </label>
           )}
 

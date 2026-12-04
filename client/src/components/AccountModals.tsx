@@ -105,7 +105,7 @@ function LinkBox({ url, note }: { url: string; note: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-      <div className="break-all font-mono text-xs text-emerald-100 select-all">{url}</div>
+      <div className="whitespace-pre-wrap break-all font-mono text-xs text-emerald-100 select-all">{url}</div>
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[11px] text-emerald-200/70">{note}</span>
         <button
@@ -212,6 +212,8 @@ export function AdminPanel({ me, onClose }: { me: AuthUser; onClose: () => void 
         )}
       </section>
 
+      {data && <SharedEntrances users={data.users.filter((u) => u.isShared)} busy={busy} now={now} run={run} />}
+
       {data && data.invites.length > 0 && (
         <section className="mt-5 space-y-2">
           <h3 className="font-semibold text-white">还没用的邀请（{data.invites.length}）</h3>
@@ -237,12 +239,12 @@ export function AdminPanel({ me, onClose }: { me: AuthUser; onClose: () => void 
       )}
 
       <section className="mt-5 space-y-2">
-        <h3 className="font-semibold text-white">成员{data ? `（${data.users.length}）` : ""}</h3>
+        <h3 className="font-semibold text-white">成员{data ? `（${data.users.filter((u) => !u.isShared).length}）` : ""}</h3>
         {!data ? (
           <p className="text-xs text-slate-500">加载中…</p>
         ) : (
           <ul className="divide-y divide-slate-800 rounded-xl border border-slate-800">
-            {data.users.map((m) => {
+            {data.users.filter((u) => !u.isShared).map((m) => {
               const self = m.id === me.id;
               return (
                 <li key={m.id} className="px-3 py-2.5">
@@ -296,5 +298,124 @@ export function AdminPanel({ me, onClose }: { me: AuthUser; onClose: () => void 
         )}
       </section>
     </Modal>
+  );
+}
+
+const smallInput =
+  "min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none";
+
+/** What to post in the group chat for a shared entrance. */
+function shareText(name: string, password: string): string {
+  return `第二届Clown Major 公共入口\n${shareableUrl("/")}\n账号：${name}\n密码：${password}\n登录后填你自己的昵称就能玩。`;
+}
+
+/**
+ * Shared entrances: one name and password for everyone, each device then picks a nickname and sits
+ * as a guest. Admins make them, change their password (signing every device out) and disable them.
+ */
+function SharedEntrances({
+  users,
+  busy,
+  now,
+  run,
+}: {
+  users: MemberSummary[];
+  busy: boolean;
+  now: number;
+  run: (fn: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>;
+}) {
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [pwFor, setPwFor] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [share, setShare] = useState<{ userId: string | null; text: string } | null>(null);
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (await run(() => authApi.createShared(n, password))) {
+      setShare({ userId: null, text: shareText(n, password) });
+      setName("");
+      setPassword("");
+    }
+  };
+
+  const changePassword = async (e: React.FormEvent, m: MemberSummary) => {
+    e.preventDefault();
+    if (!window.confirm(`改「${m.name}」的密码？所有用它登录的设备会立刻退出，要用新密码重新登录。`)) return;
+    if (await run(() => authApi.setSharedPassword(m.id, newPassword))) {
+      setShare({ userId: m.id, text: shareText(m.name, newPassword) });
+      setPwFor(null);
+      setNewPassword("");
+    }
+  };
+
+  return (
+    <section className="mt-5 space-y-2">
+      <h3 className="font-semibold text-white">公共账号</h3>
+      <p className="text-xs leading-relaxed text-slate-400">
+        大家用同一个账号和密码登录，进来后各自填昵称，按游客入座。适合不想登录个人账号的设备。密码只有管理员能改；改了以后，所有用它登录的设备都会退出。
+      </p>
+      {users.length > 0 && (
+        <ul className="divide-y divide-slate-800 rounded-xl border border-slate-800">
+          {users.map((m) => (
+            <li key={m.id} className="px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`font-semibold ${m.disabled ? "text-slate-500 line-through" : "text-white"}`}>{m.name}</span>
+                {m.disabled ? (
+                  <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">已停用</span>
+                ) : (
+                  <span className="text-[11px] text-slate-400">{m.devices ?? 0} 台设备已登录</span>
+                )}
+                <span className="ml-auto text-[11px] text-slate-500">最近登录 {relativeTime(m.lastSeenAt, now)}</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+                {!m.disabled && (
+                  <button type="button" disabled={busy}
+                    onClick={() => { setPwFor(pwFor === m.id ? null : m.id); setNewPassword(""); }}
+                    className="rounded-md bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700">
+                    改密码
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!m.disabled && !window.confirm(`停用公共账号「${m.name}」？所有用它登录的设备会立刻退出，直到你恢复。`)) return;
+                    void run(() => authApi.updateUser(m.id, { disabled: !m.disabled }));
+                  }}
+                  className={`rounded-md px-2 py-1 ${m.disabled ? "bg-emerald-700/40 text-emerald-200" : "bg-rose-900/40 text-rose-200"} hover:brightness-125`}
+                >
+                  {m.disabled ? "恢复" : "停用"}
+                </button>
+              </div>
+              {pwFor === m.id && (
+                <form onSubmit={(e) => changePassword(e, m)} className="mt-2 flex gap-1.5">
+                  <input type="text" required minLength={6} maxLength={128} autoComplete="off" aria-label="新密码"
+                    placeholder="新密码（至少 6 位）" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+                    className={smallInput} />
+                  <button type="submit" disabled={busy}
+                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+                    保存
+                  </button>
+                </form>
+              )}
+              {share?.userId === m.id && <LinkBox url={share.text} note="新密码已生效，把这段发到群里" />}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={create} className="grid grid-cols-2 gap-1.5">
+        <input type="text" required maxLength={16} autoComplete="off" aria-label="公共账号名"
+          placeholder="账号名（如 clown）" value={name} onChange={(e) => setName(e.target.value)} className={smallInput} />
+        <input type="text" required minLength={6} maxLength={128} autoComplete="off" aria-label="公共账号密码"
+          placeholder="密码（至少 6 位）" value={password} onChange={(e) => setPassword(e.target.value)} className={smallInput} />
+        <button type="submit" disabled={busy}
+          className="col-span-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+          新建公共账号
+        </button>
+      </form>
+      {share && share.userId === null && <LinkBox url={share.text} note="把这段发到群里；密码之后可以在这里改" />}
+    </section>
   );
 }

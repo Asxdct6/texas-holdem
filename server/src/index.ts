@@ -112,6 +112,7 @@ export async function createAppServer(
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
     store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
+    guestName: auth ? (raw) => auth.guestName(raw) : undefined,
   });
   if (auth) installSocketAuth(io, auth);
   io.on("connection", (socket) => {

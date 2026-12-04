@@ -171,6 +171,73 @@ describe("Accounts over HTTP and Socket.IO", () => {
   });
 });
 
+describe("A shared entrance", () => {
+  it("seats each device as its own guest, under a nickname it picks", async () => {
+    const srv = await bootWithAdmin();
+    expect((await request(`${srv.base}/api/auth/me`)).json.sharedEntrance).toBe(false);
+    const made = await request(`${srv.base}/api/admin/shared`, {
+      body: { name: "大家", password: "shared-pass" },
+      headers: { cookie: srv.admin },
+    });
+    expect(made.status).toBe(200);
+    expect(made.json.user).toMatchObject({ name: "大家", isShared: true, isAdmin: false });
+    // The login page can mention it (without its name).
+    expect((await request(`${srv.base}/api/auth/me`)).json.sharedEntrance).toBe(true);
+
+    const login = async () => {
+      const res = await request(`${srv.base}/api/auth/login`, { body: { name: "大家", password: "shared-pass" } });
+      expect(res.status).toBe(200);
+      return cookieOf(res);
+    };
+    const c1 = await login();
+    const c2 = await login();
+    const me = await request(`${srv.base}/api/auth/me`, { headers: { cookie: c1 } });
+    expect(me.json.user).toMatchObject({ name: "大家", isShared: true });
+    const pw = await request(`${srv.base}/api/auth/password`, {
+      body: { current: "shared-pass", next: "mine-now" },
+      headers: { cookie: c1 },
+    });
+    expect(pw.status).toBe(403);
+
+    const a = (await srv.connect(c1)).socket;
+    const b = (await srv.connect(c2)).socket;
+    const created = await ack<AuthSessionAck>(a, "room:create", { nickname: "小明" });
+    expect(created.ok).toBe(true);
+    const roomCode = created.roomCode;
+    // Not an account's name, and not one already at the table.
+    expect((await ack(b, "room:join", { roomCode, nickname: "老王" })).error).toMatch(/已注册账号/);
+    expect((await ack(b, "room:join", { roomCode, nickname: "小明" })).ok).toBe(false);
+    const joined = await ack<AuthSessionAck>(b, "room:join", { roomCode, nickname: "阿强" });
+    expect(joined.ok).toBe(true);
+    expect(joined.playerId).not.toBe(created.playerId); // a seat of its own, nobody taken over
+
+    const admin = (await srv.connect(srv.admin)).socket;
+    const seated = nextState(a, (s) => s.players.length === 3);
+    const adminJoined = await ack<AuthSessionAck>(admin, "room:join", { roomCode });
+    expect(adminJoined.ok).toBe(true);
+    const s = await seated;
+    expect(Object.fromEntries(s.players.map((p) => [p.nickname, Boolean(p.guest)]))).toEqual({
+      小明: true,
+      阿强: true,
+      老王: false,
+    });
+    // A device on the shared entrance cannot take an account's seat with its room token.
+    const stolen = await ack<AuthSessionAck>(b, "room:reconnect", { roomCode, sessionToken: adminJoined.sessionToken });
+    expect(stolen.ok).toBe(false);
+
+    // A new shared password signs every device out at once.
+    const ended = Promise.all([a, b].map((x) => new Promise((r) => x.once("auth:ended", r))));
+    const reset = await request(`${srv.base}/api/admin/users/${made.json.user.id}/password`, {
+      body: { password: "next-pass" },
+      headers: { cookie: srv.admin },
+    });
+    expect(reset.status).toBe(200);
+    await ended;
+    expect((await request(`${srv.base}/api/auth/me`, { headers: { cookie: c2 } })).status).toBe(401);
+    expect(admin.connected).toBe(true);
+  });
+});
+
 describe.skipIf(!hasOpenssl)("Accounts over HTTPS", () => {
   let caDir = "";
   let ca: Buffer;

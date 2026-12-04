@@ -158,6 +158,8 @@ export interface PublicPlayerView {
   totalBuyIn: number;
   /** Left the room during a hand; seat is freed when the hand ends. */
   leaving?: boolean;
+  /** Came in through a shared entrance and picked this nickname (not a personal account). */
+  guest?: boolean;
 }
 
 export interface PotView {

@@ -36,7 +36,7 @@ function parseRoute(): Route {
 type AuthState =
   | { status: "loading" }
   | { status: "error"; error: string }
-  | { status: "anon"; setupRequired: boolean; notice?: string }
+  | { status: "anon"; setupRequired: boolean; sharedEntrance?: boolean; notice?: string }
   | { status: "in"; user: AuthUser | null };
 
 /**
@@ -51,7 +51,9 @@ export function App() {
     setAuth({ status: "loading" });
     const res = await authApi.me();
     if (res.ok) setAuth({ status: "in", user: res.authDisabled ? null : res.user });
-    else if (res.status === 401) setAuth({ status: "anon", setupRequired: Boolean(res.setupRequired) });
+    else if (res.status === 401) {
+      setAuth({ status: "anon", setupRequired: Boolean(res.setupRequired), sharedEntrance: Boolean(res.sharedEntrance) });
+    }
     else setAuth({ status: "error", error: res.error });
   }, []);
 
@@ -92,7 +94,14 @@ export function App() {
     case "error":
       return <Splash error={auth.error} onRetry={check} />;
     case "anon":
-      return <LoginScreen setupRequired={auth.setupRequired} notice={auth.notice} onSignedIn={signedIn} />;
+      return (
+        <LoginScreen
+          setupRequired={auth.setupRequired}
+          sharedEntrance={auth.sharedEntrance}
+          notice={auth.notice}
+          onSignedIn={signedIn}
+        />
+      );
     case "in":
       return <GameApp account={auth.user} onSignedOut={signedOut} />;
   }
@@ -177,7 +186,7 @@ function GameApp({
     };
     const onEnded = () => {
       clearSession();
-      onSignedOut("你已在别处退出登录，或账号被管理员停用");
+      onSignedOut("登录已失效：密码被改了、账号被管理员停用，或在别处退出了登录。请重新登录。");
     };
     socket.on("connect_error", onConnectError);
     socket.on("auth:ended", onEnded);
@@ -393,7 +402,8 @@ function GameApp({
           account={account}
           certExpiresAt={certExpiresAt}
           onOpenAdmin={() => setAccountModal("admin")}
-          onChangePassword={() => setAccountModal("password")}
+          // A shared entrance's password is the admins' to change.
+          onChangePassword={account?.isShared ? undefined : () => setAccountModal("password")}
           onLogout={handleLogout}
           connecting={connecting}
           error={error}

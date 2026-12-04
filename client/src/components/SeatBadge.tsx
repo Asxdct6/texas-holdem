@@ -173,6 +173,14 @@ export function SeatBadge({
             <span className="truncate text-xs sm:text-sm short:text-xs font-bold text-white">
               {player.nickname}
             </span>
+            {player.guest && (
+              <span
+                title="用公共账号进来的，昵称是自己填的"
+                className="shrink-0 rounded bg-slate-700/90 px-1 text-[9px] font-medium leading-4 text-slate-300"
+              >
+                游客
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
