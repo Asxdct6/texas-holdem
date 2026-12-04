@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
+import tls from "node:tls";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { io as ioc, type Socket } from "socket.io-client";
 import type { AuthSessionAck, RoomStateView } from "@holdem/shared";
 import { createAppServer } from "../../index.js";
 import { FIRST_ADMIN_FILE } from "../AuthService.js";
+import { TLS_GROUPS, loadTls } from "../../net/tls.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -273,24 +275,33 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
   let caDir = "";
   let ca: Buffer;
 
+  const tempDirs: string[] = [];
+  const runScript = (dir: string, ...args: string[]) => {
+    const env = { ...process.env, HOLDEM_CA_DIR: dir, HOLDEM_CA_PASS: "test-pass" };
+    try {
+      return execFileSync("bash", [script, ...args], { env, stdio: "pipe", encoding: "utf8" });
+    } catch (err) {
+      const e = err as { stdout?: string; stderr?: string };
+      throw new Error(`holdem-ca.sh ${args[0]} failed:\n${e.stdout}\n${e.stderr}`);
+    }
+  };
+  const newCaDir = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "holdem-ca-"));
+    tempDirs.push(dir);
+    return dir;
+  };
+
   beforeAll(() => {
-    caDir = mkdtempSync(path.join(tmpdir(), "holdem-ca-"));
-    const env = { ...process.env, HOLDEM_CA_DIR: caDir, HOLDEM_CA_PASS: "test-pass" };
-    const run = (...args: string[]) => {
-      try {
-        execFileSync("bash", [script, ...args], { env, stdio: "pipe" });
-      } catch (err) {
-        const e = err as { stdout?: Buffer; stderr?: Buffer };
-        throw new Error(`holdem-ca.sh ${args[0]} failed:\n${e.stdout}\n${e.stderr}`);
-      }
-    };
-    run("init", "127.0.0.1");
-    run("issue");
+    caDir = newCaDir();
+    runScript(caDir, "init", "127.0.0.1");
+    runScript(caDir, "issue");
     ca = readFileSync(path.join(caDir, "ca.crt"));
   }, 30000);
-  afterAll(() => rmSync(caDir, { recursive: true, force: true }));
+  afterAll(() => {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  });
 
-  it("makes a root limited to this IP and websites, and a server certificate Apple accepts", () => {
+  it("makes a 2-year P-384 root limited to this IP and websites, and a server certificate Apple accepts", () => {
     const text = execFileSync("openssl", ["x509", "-in", path.join(caDir, "ca.crt"), "-noout", "-text"], {
       encoding: "utf8",
     });
@@ -298,12 +309,80 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
     expect(text).toMatch(/IP:127\.0\.0\.1\/255\.255\.255\.255/);
     expect(text).toMatch(/DNS:invalid/);
     expect(text).toMatch(/TLS Web Server Authentication/);
-    expect(text).toMatch(/ASN1 OID: prime256v1|NIST CURVE: P-256/); // a named curve, not explicit parameters
+    expect(text).toMatch(/ASN1 OID: secp384r1|NIST CURVE: P-384/); // a named curve, not explicit parameters
+    expect(text).toMatch(/ecdsa-with-SHA384/);
+    const root = new X509Certificate(ca);
+    const rootDays = (Date.parse(root.validTo) - Date.parse(root.validFrom)) / 86_400_000;
+    expect(rootDays).toBe(730);
+    expect(root.subject).toMatch(/CN=Holdem Friends Root CA \(until \d{4}-\d{2}\)/);
+    expect(readFileSync(path.join(caDir, "ca.key"), "utf8")).toMatch(/^-----BEGIN ENCRYPTED PRIVATE KEY-----/);
+
     const leaf = new X509Certificate(readFileSync(path.join(caDir, "server", "server.crt")));
     const days = (Date.parse(leaf.validTo) - Date.parse(leaf.validFrom)) / 86_400_000;
     expect(days).toBeLessThanOrEqual(825);
+    expect(Date.parse(leaf.validTo)).toBeLessThan(Date.parse(root.validTo)); // never outlives the root
+    expect(leaf.publicKey.asymmetricKeyDetails?.namedCurve).toBe("secp384r1");
     expect(leaf.subjectAltName).toBe("IP Address:127.0.0.1");
-    expect(leaf.verify(new X509Certificate(ca).publicKey)).toBe(true);
+    expect(leaf.verify(root.publicKey)).toBe(true);
+    expect(loadTls(path.join(caDir, "server"))!.weakKeys).toEqual([]);
+  });
+
+  it("negotiates TLS 1.3 with post-quantum hybrid or P-384 key exchange, never X25519 or P-256 alone", async () => {
+    const srv = await boot({ tlsDir: path.join(caDir, "server") });
+    const handshake = (opts: tls.ConnectionOptions) =>
+      new Promise<{ ok: boolean; protocol?: string | null; group?: string }>((resolve) => {
+        const socket = tls.connect({ host: "127.0.0.1", port: srv.port, ca, ...opts }, () => {
+          const key = socket.getEphemeralKeyInfo() as { name?: string } | null;
+          resolve({ ok: true, protocol: socket.getProtocol(), group: key?.name });
+          socket.end();
+        });
+        socket.on("error", () => resolve({ ok: false }));
+      });
+
+    const hybrid = TLS_GROUPS.split(":")[0];
+    const pqSupported = (() => {
+      try {
+        tls.createSecureContext({ ecdhCurve: hybrid });
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    if (pqSupported) expect(await handshake({ ecdhCurve: hybrid })).toMatchObject({ ok: true, protocol: "TLSv1.3" });
+    // Devices without post-quantum support fall back to P-384.
+    expect(await handshake({ ecdhCurve: "secp384r1" })).toMatchObject({ ok: true, group: "secp384r1" });
+    expect(await handshake({ ecdhCurve: "X25519" })).toMatchObject({ ok: false });
+    expect(await handshake({ ecdhCurve: "prime256v1" })).toMatchObject({ ok: false });
+    expect(await handshake({ maxVersion: "TLSv1.2" })).toMatchObject({ ok: false });
+  });
+
+  it("rotate makes a new root and a server certificate only it vouches for, keeping the old one aside", () => {
+    const dir = newCaDir();
+    runScript(dir, "init", "127.0.0.1");
+    runScript(dir, "issue");
+    const oldRoot = new X509Certificate(readFileSync(path.join(dir, "ca.crt")));
+    const out = runScript(dir, "rotate");
+    expect(out).toContain("重新安装");
+
+    const newRoot = new X509Certificate(readFileSync(path.join(dir, "ca.crt")));
+    expect(newRoot.fingerprint256).not.toBe(oldRoot.fingerprint256);
+    const leaf = new X509Certificate(readFileSync(path.join(dir, "server", "server.crt")));
+    expect(leaf.verify(newRoot.publicKey)).toBe(true);
+    expect(leaf.verify(oldRoot.publicKey)).toBe(false);
+    const [archived] = readdirSync(path.join(dir, "archive"));
+    expect(existsSync(path.join(dir, "archive", archived, "ca.key"))).toBe(true);
+    expect(readFileSync(path.join(dir, "archive", archived, "ca.crt"), "utf8")).toBe(oldRoot.toString());
+  }, 30000);
+
+  it("flags certificates made with 256-bit curves", () => {
+    const dir = newCaDir();
+    execFileSync(
+      "openssl",
+      ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=old",
+        "-days", "30", "-keyout", path.join(dir, "server.key"), "-out", path.join(dir, "server.crt")],
+      { stdio: "pipe" },
+    );
+    expect(loadTls(dir)!.weakKeys).toEqual(["服务器证书：P-256"]);
   });
 
   it("speaks HTTPS to devices that trust the root, and shows plain HTTP the install page", async () => {
@@ -329,6 +408,10 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
     const der = new X509Certificate(ca).raw.toString("base64");
     expect(profile.text.replace(/\s/g, "")).toContain(der);
     expect(profile.text).toContain("com.apple.security.root");
+    // Named with the expiry, so an old root is easy to spot among installed profiles.
+    const until = /until (\d{4}-\d{2})/.exec(new X509Certificate(ca).subject)![1];
+    expect(profile.text).toContain(`好友德州 · 根证书（到 ${until}）`);
+    expect(page.text).toContain(`「Holdem Friends Root CA (until ${until})」`);
     const crt = await request(`${plain}/ca/holdem-root.crt`);
     expect(crt.text).toBe(ca.toString("utf8"));
     // The same guide over HTTPS, for setting up the next device.
@@ -338,6 +421,10 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
   it("signs in over HTTPS with a Secure cookie, and plays over wss", async () => {
     const srv = await bootWithAdmin({ tlsDir: path.join(caDir, "server") }, ca);
     expect(srv.registerRes.headers["set-cookie"]!.join()).toMatch(/Secure/);
+    // Every player learns when the certificate expires (the lobby warns a month ahead).
+    const me = await request(`${srv.base}/api/auth/me`, { ca, headers: { cookie: srv.admin } });
+    const leaf = new X509Certificate(readFileSync(path.join(caDir, "server", "server.crt")));
+    expect(me.json.certExpiresAt).toBe(Date.parse(leaf.validTo));
     const { socket, error } = await srv.connect(srv.admin, {}, ca);
     expect(error).toBeUndefined();
     const state = nextState(socket);

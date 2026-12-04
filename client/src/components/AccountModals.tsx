@@ -183,7 +183,7 @@ export function AdminPanel({ me, onClose }: { me: AuthUser; onClose: () => void 
       {certDays !== null && certDays < 30 && (
         <p className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
           服务器证书 {certDays < 0 ? "已经过期" : `还有 ${certDays} 天到期`}：请在保管根证书的电脑上运行
-          <code className="mx-1">scripts/tls/holdem-ca.sh issue</code>续签，大家手机上不用动。
+          <code className="mx-1">scripts/tls/holdem-ca.sh rotate</code>换新证书并部署。换好后每个人要按安装页提示重新装一次，大厅里已经在提醒大家。
         </p>
       )}
 

@@ -145,6 +145,7 @@ export async function createAppServer(
     authRoutes(auth, {
       onSessionsEnded: (match) => disconnectSessions(io, match),
       adminExtras: () => ({ certExpiresAt: tls?.certExpiresAt ?? null }),
+      meExtras: () => ({ certExpiresAt: tls?.certExpiresAt ?? null }),
     }),
   );
 
@@ -197,8 +198,14 @@ export async function createAppServer(
   if (tls) {
     const days = Math.floor((tls.certExpiresAt - Date.now()) / 86_400_000);
     const msg = `[TLS] HTTPS 已启用，服务器证书还有 ${days} 天到期`;
-    if (days < 30) console.warn(`${msg}：请尽快用 scripts/tls/holdem-ca.sh issue 续签`);
-    else console.log(msg);
+    if (days < 30) {
+      console.warn(`${msg}：请尽快在保管根证书的电脑上运行 scripts/tls/holdem-ca.sh rotate 换新证书`);
+    } else console.log(msg);
+    if (tls.weakKeys.length > 0) {
+      console.warn(
+        `[TLS] 证书的密钥已不推荐使用（${tls.weakKeys.join("，")}）：请用新版 scripts/tls/holdem-ca.sh rotate 换成 P-384`,
+      );
+    }
   } else if (auth && process.env.NODE_ENV === "production") {
     console.warn("[TLS] 没有找到证书，登录信息以明文传输。见 README「HTTPS 与账号」");
   }
@@ -211,7 +218,7 @@ function sendInstallPage(res: express.Response, tls: TlsMaterial | null): void {
     .status(200)
     .type("html")
     .set("Cache-Control", "no-store")
-    .send(renderInstallPage({ fingerprint256: tls?.ca?.fingerprint256 }));
+    .send(renderInstallPage({ fingerprint256: tls?.ca?.fingerprint256, caName: tls?.ca?.name }));
 }
 
 function installCertificatePages(target: express.Express, tls: TlsMaterial | null): void {

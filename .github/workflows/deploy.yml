@@ -85,7 +85,7 @@ jobs:
           openssl verify -CAfile "$tls/ca.crt" "$tls/server.crt" >/dev/null \
             || { echo "TLS_SERVER_CERT is not signed by TLS_CA_CERT" >&2; exit 1; }
           openssl x509 -in "$tls/server.crt" -noout -checkend 0 >/dev/null \
-            || { echo "TLS_SERVER_CERT has expired: run scripts/tls/holdem-ca.sh issue" >&2; exit 1; }
+            || { echo "TLS_SERVER_CERT has expired: run scripts/tls/holdem-ca.sh rotate" >&2; exit 1; }
           [ "$(openssl pkey -in "$tls/server.key" -pubout | sha256sum)" = \
             "$(openssl x509 -in "$tls/server.crt" -noout -pubkey | sha256sum)" ] \
             || { echo "TLS_SERVER_KEY does not belong to TLS_SERVER_CERT" >&2; exit 1; }

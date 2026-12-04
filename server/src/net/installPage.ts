@@ -3,8 +3,10 @@
  * already trusts the root (then forwards to the same address over https://), otherwise it walks
  * the player through installing the root on their device.
  */
-export function renderInstallPage(opts: { fingerprint256?: string }): string {
+export function renderInstallPage(opts: { fingerprint256?: string; caName?: string }): string {
   const fp = opts.fingerprint256;
+  // How the root shows up in iOS's trust settings and the Mac keychain.
+  const caName = escapeHtml(opts.caName ?? "Holdem Friends Root CA");
   const download = (ios: boolean) =>
     fp
       ? `<a class="btn" href="/ca/holdem-root.${ios ? "mobileconfig" : "crt"}">下载证书</a>`
@@ -52,7 +54,7 @@ export function renderInstallPage(opts: { fingerprint256?: string }): string {
 <main>
   <div class="logo">♠</div>
   <h1>先给这台设备装一次证书</h1>
-  <p class="muted">好友德州扑克用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后十几年都不用再管。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
+  <p class="muted">好友德州扑克用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后两年内都不用再管（到期前会换新证书，到时再装一次）。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
 
   <div id="status" class="status">正在检测这台设备是否已经装好证书…</div>
   <div id="inapp" class="warn" hidden>你是在聊天软件里打开的。请点右上角「…」，选择「在浏览器打开」，再按下面的步骤操作。</div>
@@ -64,7 +66,7 @@ export function renderInstallPage(opts: { fingerprint256?: string }): string {
     <div><ol>
       <li>用 <b>Safari</b> 打开本页，点下面的「下载证书」，弹窗里选<b>「允许」</b>。<br>${download(true)}</li>
       <li>打开<b>「设置」</b>，点最上面的<b>「已下载描述文件」</b> → 右上角<b>「安装」</b> → 输入锁屏密码 → 再点<b>「安装」</b>。页面上写着“未验证”是正常的。下载后 8 分钟内没装，描述文件会作废，重新下载即可。</li>
-      <li>再到<b>「设置 → 通用 → 关于本机」</b>，拉到最底下 → <b>「证书信任设置」</b> → 打开<b>「Holdem Friends Root CA」</b>的开关 → <b>「继续」</b>。<b>这一步最容易漏</b>，漏了还是会提示不安全。</li>
+      <li>再到<b>「设置 → 通用 → 关于本机」</b>，拉到最底下 → <b>「证书信任设置」</b> → 打开<b>「${caName}」</b>的开关 → <b>「继续」</b>。<b>这一步最容易漏</b>，漏了还是会提示不安全。</li>
       <li>回到这里，点「装好了，进入」。</li>
     </ol></div>
   </details>
@@ -81,7 +83,7 @@ export function renderInstallPage(opts: { fingerprint256?: string }): string {
     <summary>Mac 电脑</summary>
     <div><ol>
       <li>点「下载证书」，然后双击下载的 holdem-root.crt，它会打开「钥匙串访问」。<br>${download(false)}</li>
-      <li>在「钥匙串访问」里双击<b>「Holdem Friends Root CA」</b> → 展开<b>「信任」</b> → “使用此证书时”选<b>「始终信任」</b>，关闭窗口时输入电脑密码。</li>
+      <li>在「钥匙串访问」里双击<b>「${caName}」</b> → 展开<b>「信任」</b> → “使用此证书时”选<b>「始终信任」</b>，关闭窗口时输入电脑密码。</li>
       <li>重新打开浏览器，回到这里点「装好了，进入」。</li>
     </ol></div>
   </details>
@@ -95,6 +97,7 @@ export function renderInstallPage(opts: { fingerprint256?: string }): string {
   </details>
   </div>
   <p class="muted">火狐浏览器有自己单独的证书库，建议用 Safari、Chrome 或 Edge。</p>
+  <p class="muted">以前装过旧证书的：新证书装好后，旧的可以删掉（名字里 until 后面的年月更早的那个）。iPhone 在「设置 → 通用 → VPN 与设备管理」里移除旧的描述文件；安卓在「设置 → 安全 → 加密与凭据 → 用户凭据」里删除；Mac 在「钥匙串访问」里删除；Windows 运行 certmgr.msc，在「受信任的根证书颁发机构」里删除。</p>
 
   <button id="go" class="btn alt" type="button">装好了，进入</button>
 
@@ -141,4 +144,8 @@ export function renderInstallPage(opts: { fingerprint256?: string }): string {
 </body>
 </html>
 `;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

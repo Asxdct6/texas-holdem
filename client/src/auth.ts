@@ -35,6 +35,13 @@ export interface AdminOverview {
   certExpiresAt: number | null;
 }
 
+export interface MeInfo {
+  user: AuthUser | null;
+  authDisabled?: boolean;
+  /** When the HTTPS certificate expires (null: no HTTPS). */
+  certExpiresAt?: number | null;
+}
+
 export type ApiResult<T> = ({ ok: true } & T) | { ok: false; error: string; code?: string; status?: number };
 
 async function api<T>(method: string, url: string, body?: unknown): Promise<ApiResult<T>> {
@@ -56,9 +63,7 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<ApiR
 
 export const authApi = {
   me: () =>
-    api<{ user: AuthUser | null; authDisabled?: boolean }>("GET", "/api/auth/me") as Promise<
-      ApiResult<{ user: AuthUser | null; authDisabled?: boolean }> & { setupRequired?: boolean }
-    >,
+    api<MeInfo>("GET", "/api/auth/me") as Promise<ApiResult<MeInfo> & { setupRequired?: boolean }>,
   login: (name: string, password: string) => api<{ user: AuthUser }>("POST", "/api/auth/login", { name, password }),
   logout: () => api<object>("POST", "/api/auth/logout", {}),
   invite: (code: string) => api<{ invite: InviteInfo }>("GET", `/api/auth/invite/${encodeURIComponent(code)}`),

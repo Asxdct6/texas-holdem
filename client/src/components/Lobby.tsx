@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { KeyRound, Lock, LogIn, LogOut, PlusCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
 import type { CreateRoomPayload, JoinRoomPayload } from "@holdem/shared";
-import type { AuthUser } from "../auth";
+import { shareableUrl, type AuthUser } from "../auth";
 
 interface LobbyProps {
   initialRoomCode?: string;
   initialNickname?: string;
   /** Signed-in account (its name is the nickname); null when the server runs without accounts. */
   account?: AuthUser | null;
+  /** HTTPS certificate expiry: a month before, everyone is told they will reinstall it. */
+  certExpiresAt?: number | null;
   onOpenAdmin?: () => void;
   onChangePassword?: () => void;
   onLogout?: () => void;
@@ -23,6 +25,7 @@ export function Lobby({
   initialRoomCode = "",
   initialNickname = "",
   account,
+  certExpiresAt,
   onOpenAdmin,
   onChangePassword,
   onLogout,
@@ -125,6 +128,8 @@ export function Lobby({
             {account ? "好友专属牌桌" : "免注册即开即玩"} · 服务端防作弊发牌 · 断线自动重连
           </p>
         </div>
+
+        {certExpiresAt != null && <CertNotice expiresAt={certExpiresAt} />}
 
         <div className="mb-5 grid grid-cols-2 rounded-xl bg-slate-800/80 p-1">
           <button
@@ -340,6 +345,20 @@ export function Lobby({
           </button>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** The root certificate lives 2 years: when the new one comes, every device installs it again. */
+function CertNotice({ expiresAt }: { expiresAt: number }) {
+  const days = Math.floor((expiresAt - Date.now()) / 86_400_000);
+  if (days >= 30) return null;
+  const date = new Date(expiresAt).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
+  return (
+    <div role="status" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
+      本站证书 {date} 到期（还有 {Math.max(days, 0)} 天），管理员会在这之前换新证书。换了以后，在每台设备上打开
+      <span className="mx-1 font-mono text-amber-200 select-all">{shareableUrl("/")}</span>
+      按提示重新安装一次（约 1 分钟），旧的可以删掉。
     </div>
   );
 }

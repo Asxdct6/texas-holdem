@@ -69,6 +69,8 @@ export interface AuthRoutesOptions {
   onSessionsEnded(match: { userId?: string; sessionId?: string }): void;
   /** Extra fields for the admin overview (e.g. certificate expiry). */
   adminExtras?: () => Record<string, unknown>;
+  /** Extra fields for /api/auth/me, for every player (e.g. certificate expiry). */
+  meExtras?: () => Record<string, unknown>;
 }
 
 /** /api/auth/* and /api/admin/*. Without an AuthService, /api/auth/me says accounts are off. */
@@ -77,7 +79,9 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
   router.use(guardWrites);
 
   if (!auth) {
-    router.get("/auth/me", (_req, res) => res.json({ ok: true, authDisabled: true, user: null }));
+    router.get("/auth/me", (_req, res) =>
+      res.json({ ok: true, authDisabled: true, user: null, ...opts.meExtras?.() }),
+    );
     return router;
   }
 
@@ -133,7 +137,7 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
       });
       return;
     }
-    res.json({ ok: true, user: a.user });
+    res.json({ ok: true, user: a.user, ...opts.meExtras?.() });
   });
 
   router.post(

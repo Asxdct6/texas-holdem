@@ -45,10 +45,12 @@ type AuthState =
 export function App() {
   const [route, setRoute] = useState<Route>(parseRoute);
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
+  const [certExpiresAt, setCertExpiresAt] = useState<number | null>(null);
 
   const check = useCallback(async () => {
     setAuth({ status: "loading" });
     const res = await authApi.me();
+    if (res.ok) setCertExpiresAt(res.certExpiresAt ?? null);
     if (res.ok) setAuth({ status: "in", user: res.authDisabled ? null : res.user });
     else if (res.status === 401) setAuth({ status: "anon", setupRequired: Boolean(res.setupRequired) });
     else setAuth({ status: "error", error: res.error });
@@ -70,6 +72,9 @@ export function App() {
       setRoute({ kind: "main" });
     }
     setAuth({ status: "in", user });
+    void authApi.me().then((res) => {
+      if (res.ok) setCertExpiresAt(res.certExpiresAt ?? null);
+    });
   };
 
   if (route.kind !== "main") {
@@ -94,17 +99,19 @@ export function App() {
       return <LoginScreen setupRequired={auth.setupRequired} notice={auth.notice} onSignedIn={signedIn} />;
     case "in":
       return (
-        <GameApp account={auth.user} onSignedOut={signedOut} />
+        <GameApp account={auth.user} certExpiresAt={certExpiresAt} onSignedOut={signedOut} />
       );
   }
 }
 
 function GameApp({
   account,
+  certExpiresAt,
   onSignedOut,
 }: {
   /** null: accounts are off on this server (guests pick a nickname). */
   account: AuthUser | null;
+  certExpiresAt: number | null;
   onSignedOut: (notice?: string) => void;
 }) {
   const [accountModal, setAccountModal] = useState<"admin" | "password" | null>(null);
@@ -387,6 +394,7 @@ function GameApp({
           initialRoomCode={queryRoomCode ?? saved?.roomCode ?? ""}
           initialNickname={saved?.nickname ?? ""}
           account={account}
+          certExpiresAt={certExpiresAt}
           onOpenAdmin={() => setAccountModal("admin")}
           onChangePassword={() => setAccountModal("password")}
           onLogout={handleLogout}
