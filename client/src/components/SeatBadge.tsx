@@ -111,7 +111,7 @@ export function SeatBadge({
           are dealt, folded or turned over: the table layout around it stays put. */}
       <div
         className={`mb-1 flex items-center justify-center gap-1 ${
-          isSelf ? "h-26 sm:h-31 short:mb-0 short:h-17" : "h-13 sm:h-20 short:-mb-2 short:h-13"
+          isSelf ? "h-26 sm:h-31 short:mb-0 short:h-17 tight:h-20" : "h-13 sm:h-20 short:-mb-2 short:h-13"
         }`}
       >
         {player.holeCards && player.holeCards.length > 0 ? (
@@ -194,7 +194,8 @@ export function SeatBadge({
             {handHint}
           </span>
         )}
-        <div className="flex items-center justify-between gap-1">
+        {/* Fixed height: the dealer button (20px) is taller than the name, and it moves every hand. */}
+        <div className="flex h-5 items-center justify-between gap-1">
           <div className="flex items-center gap-1 min-w-0">
             {player.isHost && (
               <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
@@ -286,9 +287,10 @@ export function SeatBadge({
           ) : null}
         </div>
 
-        {/* Turn countdown progress bar */}
+        {/* Turn countdown: a thin bar in the nameplate's bottom padding, so the nameplate (and the
+            cards above it) keep their place when the turn comes and goes. */}
         {isActive && countdownProgress !== null && (
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
+          <div className="absolute inset-x-2.5 bottom-[3px] h-[3px] overflow-hidden rounded-full bg-slate-700">
             <div
               className={`h-full transition-all duration-200 ${
                 countdownProgress < 0.25 ? "bg-rose-500" : "bg-amber-400"
