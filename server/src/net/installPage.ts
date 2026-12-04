@@ -6,10 +6,10 @@
 export function renderInstallPage(opts: { fingerprint256?: string; caName?: string }): string {
   const fp = opts.fingerprint256;
   // How the root shows up in iOS's trust settings and the Mac keychain.
-  const caName = escapeHtml(opts.caName ?? "Holdem Friends Root CA");
+  const caName = escapeHtml(opts.caName ?? "Clown Major Root CA");
   const download = (ios: boolean) =>
     fp
-      ? `<a class="btn" href="/ca/holdem-root.${ios ? "mobileconfig" : "crt"}">下载证书</a>`
+      ? `<a class="btn" href="/ca/clown-major-root.${ios ? "mobileconfig" : "crt"}">下载证书</a>`
       : `<p class="warn">服务器上还没有放根证书文件（ca.crt），请联系管理员。</p>`;
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -17,7 +17,7 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#020617">
-<title>好友德州 · 安装证书</title>
+<title>Clown Major · 安装证书</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -54,7 +54,7 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
 <main>
   <div class="logo">♠</div>
   <h1>先给这台设备装一次证书</h1>
-  <p class="muted">好友德州扑克用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后两年内都不用再管（到期前会换新证书，到时再装一次）。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
+  <p class="muted">本站用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后两年内都不用再管（到期前会换新证书，到时再装一次）。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
 
   <div id="status" class="status">正在检测这台设备是否已经装好证书…</div>
   <div id="inapp" class="warn" hidden>你是在聊天软件里打开的。请点右上角「…」，选择「在浏览器打开」，再按下面的步骤操作。</div>
@@ -73,7 +73,7 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
   <details id="p-android">
     <summary>安卓手机</summary>
     <div><ol>
-      <li>点「下载证书」，保存文件 holdem-root.crt。<br>${download(false)}</li>
+      <li>点「下载证书」，保存文件 clown-major-root.crt。<br>${download(false)}</li>
       <li>打开<b>「设置」</b>，在顶部搜索<b>“证书”</b>，进入<b>「安装证书 → CA 证书」</b>（不同品牌位置略有不同，通常在「安全 → 加密与凭据」里），选<b>「仍然安装」</b>，再选刚下载的文件。没有锁屏密码的话，系统会要求先设置一个。</li>
       <li>通知栏可能提示“网络可能受到监控”，这是安卓对所有自己安装的证书都会给的提示，可以忽略。</li>
       <li>回到这里，点「装好了，进入」。</li>
@@ -82,7 +82,7 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
   <details id="p-mac">
     <summary>Mac 电脑</summary>
     <div><ol>
-      <li>点「下载证书」，然后双击下载的 holdem-root.crt，它会打开「钥匙串访问」。<br>${download(false)}</li>
+      <li>点「下载证书」，然后双击下载的 clown-major-root.crt，它会打开「钥匙串访问」。<br>${download(false)}</li>
       <li>在「钥匙串访问」里双击<b>「${caName}」</b> → 展开<b>「信任」</b> → “使用此证书时”选<b>「始终信任」</b>，关闭窗口时输入电脑密码。</li>
       <li>重新打开浏览器，回到这里点「装好了，进入」。</li>
     </ol></div>
@@ -90,7 +90,7 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
   <details id="p-windows">
     <summary>Windows 电脑</summary>
     <div><ol>
-      <li>点「下载证书」，双击下载的 holdem-root.crt。<br>${download(false)}</li>
+      <li>点「下载证书」，双击下载的 clown-major-root.crt。<br>${download(false)}</li>
       <li>点<b>「安装证书」</b> → 选<b>「当前用户」</b> → <b>「将所有的证书都放入下列存储」</b> → 「浏览」，选<b>「受信任的根证书颁发机构」</b> → 完成；弹出安全警告时点<b>「是」</b>。</li>
       <li>重新打开浏览器，回到这里点「装好了，进入」。</li>
     </ol></div>

@@ -139,8 +139,8 @@ cmd_init() {
 distinguished_name = dn
 prompt = no
 [dn]
-CN = Holdem Friends Root CA (until ${until})
-O = Holdem Friends
+CN = Clown Major Root CA (until ${until})
+O = Clown Major
 [v3_ca]
 basicConstraints = critical, CA:true, pathlen:0
 keyUsage = critical, keyCertSign, cRLSign
@@ -203,7 +203,7 @@ EOF
   ossl pkey -in "$CA_DIR/ca.key" $(pass_opt -passin) -out "$tmp/ca.plain.key" ||
     die "口令不对、ca.key 已损坏，或者当前的 openssl 解不开它（scrypt 加密的私钥要用 OpenSSL 3，不能用 macOS 自带的 LibreSSL；可以用 OPENSSL=... 指定）"
   new_ec_key "$tmp/server.key"
-  ossl req -new -key "$tmp/server.key" -subj "/CN=Holdem server $ip/O=Holdem Friends" \
+  ossl req -new -key "$tmp/server.key" -subj "/CN=Clown Major server $ip/O=Clown Major" \
     -out "$tmp/server.csr"
   ossl x509 -req "$DIGEST" -days "$days" -in "$tmp/server.csr" \
     -CA "$CA_DIR/ca.crt" -CAkey "$tmp/ca.plain.key" \
