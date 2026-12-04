@@ -48,6 +48,7 @@ import {
 } from "./fx/TableFx";
 import { FX, computeTransition, dealOrder } from "./fx/timeline";
 import { LedgerModal } from "./LedgerModal";
+import { NetBadge } from "./NetPanel";
 import { SettingsModal } from "./SettingsModal";
 import { sfx } from "../utils/sound";
 import { buzz, useTurnAlert, useWakeLock } from "../utils/attention";
@@ -935,19 +936,7 @@ export function PokerTableView({
                 重连中...
               </span>
             ) : rttMs !== null ? (
-              <span
-                title="当前到服务器往返延迟 (RTT)"
-                className={`inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-xs font-mono ${
-                  rttMs < 120
-                    ? "text-emerald-300"
-                    : rttMs < 280
-                      ? "text-amber-300"
-                      : "text-rose-300"
-                }`}
-              >
-                <Wifi className="h-3.5 w-3.5" />
-                {rttMs}ms
-              </span>
+              <NetBadge rttMs={rttMs} />
             ) : null}
           </div>
         </div>

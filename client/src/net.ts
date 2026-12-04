@@ -17,6 +17,16 @@ import { socket } from "./socket";
  *   "back in a moment" instead of "connection lost"; the rooms survive the restart.
  */
 
+/** The last minute of pings: what the latency panel shows to tell a jumpy line from a busy server. */
+export interface NetStats {
+  count: number;
+  min: number;
+  median: number;
+  max: number;
+  /** Pings that took longer than SLOW_AFTER_MS, or never came back, in the last minute. */
+  slow: number;
+}
+
 export interface NetStatus {
   connected: boolean;
   /** Latest measured round-trip time in ms, or null before the first sample. */
@@ -25,6 +35,11 @@ export interface NetStatus {
   degraded: boolean;
   /** The server announced a restart (deploy) and we have not reconnected since. */
   restarting: boolean;
+  stats: NetStats | null;
+  /** The server's own hold-up lately (ms), from its ping answers; null before the first one. */
+  serverLagMs: number | null;
+  /** "websocket", or "polling" when this network blocks WebSockets (slower and jumpier). */
+  transport: string | null;
 }
 
 const PING_INTERVAL_MS = 5000;
@@ -33,12 +48,16 @@ const SLOW_AFTER_MS = 3500;
 /** Nothing received from the server for this long while waiting on a ping: reconnect. */
 const DEAD_AFTER_MS = 15000;
 const CLOCK_SAMPLES = 8;
+const STATS_WINDOW_MS = 60_000;
 
 let status: NetStatus = {
   connected: socket.connected,
   rttMs: null,
   degraded: false,
   restarting: false,
+  stats: null,
+  serverLagMs: null,
+  transport: null,
 };
 const listeners = new Set<() => void>();
 
@@ -61,6 +80,29 @@ function addClockSample(rtt: number, offset: number): void {
   let best = clockSamples[0];
   for (const s of clockSamples) if (s.rtt < best.rtt) best = s;
   clockOffsetMs = best.offset;
+}
+
+const samples: Array<{ at: number; rtt: number }> = [];
+const slowAt: number[] = [];
+
+function computeStats(): NetStats | null {
+  const cutoff = performance.now() - STATS_WINDOW_MS;
+  while (samples.length && samples[0].at < cutoff) samples.shift();
+  while (slowAt.length && slowAt[0] < cutoff) slowAt.shift();
+  if (samples.length === 0) return null;
+  const sorted = samples.map((s) => s.rtt).sort((a, b) => a - b);
+  return {
+    count: sorted.length,
+    min: sorted[0],
+    median: sorted[Math.floor(sorted.length / 2)],
+    max: sorted[sorted.length - 1],
+    slow: slowAt.length,
+  };
+}
+
+function engineTransport(): string | null {
+  const engine = (socket.io as unknown as { engine?: { transport?: { name?: string } } }).engine;
+  return engine?.transport?.name ?? null;
 }
 
 /** When we last received anything from the server (performance.now()). */
@@ -96,7 +138,15 @@ export function pingNow(): void {
       // The server stamped its clock roughly half-way through the round trip.
       addClockSample(rtt, ack.t - (wall0 + rtt / 2));
     }
-    update({ rttMs: Math.round(rtt), degraded: false });
+    samples.push({ at: performance.now(), rtt: Math.round(rtt) });
+    if (rtt > SLOW_AFTER_MS) slowAt.push(performance.now());
+    update({
+      rttMs: Math.round(rtt),
+      degraded: false,
+      stats: computeStats(),
+      serverLagMs: typeof ack?.lag === "number" ? ack.lag : status.serverLagMs,
+      transport: engineTransport(),
+    });
   });
 }
 
@@ -107,6 +157,7 @@ function checkLink(): void {
   if (now - pingSentAt > SLOW_AFTER_MS && !status.degraded) update({ degraded: true });
   if (now - lastHeardAt > DEAD_AFTER_MS) {
     pingSentAt = null;
+    slowAt.push(now); // never answered
     forceReconnect();
   }
 }
@@ -127,7 +178,10 @@ export function startNetMonitor(): void {
     pingGen += 1;
     pingSentAt = null;
     heard();
-    update({ connected: true, degraded: false, restarting: false });
+    update({ connected: true, degraded: false, restarting: false, transport: engineTransport() });
+    // Started on long-polling (WebSockets failed at first): show the switch when it happens.
+    const engine = (socket.io as unknown as { engine?: { on(ev: string, fn: () => void): void } }).engine;
+    engine?.on("upgrade", () => update({ transport: engineTransport() }));
     // A quick burst gives a usable clock offset within ~1s of (re)connecting.
     pingNow();
     window.setTimeout(pingNow, 700);
@@ -135,6 +189,7 @@ export function startNetMonitor(): void {
   });
   socket.on("disconnect", (reason) => {
     pingGen += 1;
+    if (pingSentAt !== null && connectionWanted) slowAt.push(performance.now()); // never answered
     pingSentAt = null;
     update({ connected: false, degraded: false });
     // A server shutting down may close us "on purpose", which Socket.IO does not retry by itself.

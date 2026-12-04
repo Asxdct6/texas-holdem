@@ -21,6 +21,7 @@ import {
   readCookie,
 } from "./auth/http.js";
 import { renderInstallPage } from "./net/installPage.js";
+import { loopLagMs } from "./net/loopLag.js";
 import {
   createDualProtocolServer,
   keepConnectionsOpen,
@@ -100,7 +101,16 @@ export async function createAppServer(
       maxDisconnectionDuration: 2 * 60 * 1000,
       skipMiddlewares: true,
     },
-    perMessageDeflate: false, // saves CPU/RAM on 2C2G servers
+    // Compress table updates. A room:state is 3-5 KB of JSON (3-4 TCP packets), but each one is
+    // nearly the previous one again; with the compression window kept between messages it comes
+    // to ~200 B, one packet. On a long, lossy link every packet is a chance to lose one and wait
+    // a retransmission (a second or more at 700ms round trips), so fewer packets = fewer spikes.
+    // An 8 KB window holds the previous update; memory is ~100 KB per connection. (With the window
+    // kept, ws compresses every message, small ones too: its size threshold only applies without.)
+    perMessageDeflate: {
+      serverMaxWindowBits: 13,
+      zlibDeflateOptions: { memLevel: 7 },
+    },
   });
 
   const simulateLatency =
@@ -129,7 +139,7 @@ export async function createAppServer(
     // Heartbeat + clock sync: the client estimates its offset to the server clock from the
     // lowest-RTT samples, so turn countdowns don't depend on the player's device clock.
     socket.on("net:ping", (cb?: (ack: PingAck) => void) => {
-      if (typeof cb === "function") cb({ t: Date.now() });
+      if (typeof cb === "function") cb({ t: Date.now(), lag: loopLagMs() });
     });
     roomManager.registerSocket(socket);
   });
@@ -140,6 +150,8 @@ export async function createAppServer(
       rooms: roomManager.getRoomCount(),
       uptimeSec: Math.round(process.uptime()),
       memMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      loopLagMs: loopLagMs(),
+      players: io.engine.clientsCount,
     });
   };
   app.get("/api/health", health);
