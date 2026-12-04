@@ -140,7 +140,8 @@ describe("Server restart (every deploy recreates the container)", () => {
     await a.close();
 
     const b = await boot(dir);
-    expect(b.app.roomManager.getRoomCount()).toBe(0);
+    expect(b.app.roomManager.getRoomCount()).toBe(1);
+    expect(b.app.roomManager.listRooms().map((r) => r.roomCode)).toEqual(["MAIN"]);
     const { ack } = await reconnect(b.connect, created.roomCode!, created.sessionToken!);
     expect(ack.ok).toBe(false);
   });
