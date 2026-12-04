@@ -9,6 +9,8 @@ import {
   AuthStore,
   FIRST_ADMIN_FILE,
   SESSION_TTL_MS,
+  SHARED_LOGIN_MAX_PER_IP,
+  SHARED_LOGIN_MAX_TOTAL,
 } from "../AuthService.js";
 
 const dirs: string[] = [];
@@ -207,6 +209,33 @@ describe("AuthService", () => {
     expect(auth.hasSharedEntrance()).toBe(false);
     await rejects(auth.login("大家", "next-pass", "ip3"), "DISABLED");
   });
+
+  it("a shared account allows more typos, counted apart from personal logins", async () => {
+    const { auth, admin, clock } = await withAdmin();
+    await rejects(auth.createSharedAccount(admin.user, "大家", "short1"), "BAD_PASSWORD"); // 8 at least
+    await auth.createSharedAccount(admin.user, "大家", "shared-pass");
+    const typos = (n: number, ip: (i: number) => string) =>
+      Promise.all(Array.from({ length: n }, (_, i) => rejects(auth.login("大家", "wrong", ip(i)), "BAD_LOGIN")));
+
+    // A table of friends behind one Wi-Fi typing it wrong: well past the personal limit of 10...
+    await typos(SHARED_LOGIN_MAX_PER_IP - 1, () => "9.9.9.9");
+    expect((await auth.login("大家", "shared-pass", "9.9.9.9")).user.isShared).toBe(true);
+    // ...and those typos never held up a personal login from there.
+    expect((await auth.login("老王", "admin-pass", "9.9.9.9")).user.name).toBe("老王");
+
+    // One address guessing on: it waits, others still get in.
+    await typos(SHARED_LOGIN_MAX_PER_IP, () => "6.6.6.6");
+    await rejects(auth.login("大家", "shared-pass", "6.6.6.6"), "RATE_LIMITED");
+    expect((await auth.login("大家", "shared-pass", "7.7.7.7")).user.isShared).toBe(true);
+
+    // Guessing from everywhere: every new device waits; signing in did not wipe the count.
+    const left = SHARED_LOGIN_MAX_TOTAL - (2 * SHARED_LOGIN_MAX_PER_IP - 1);
+    await typos(left, (i) => `10.0.${Math.floor(i / 20)}.${i % 20}`);
+    await rejects(auth.login("大家", "shared-pass", "8.8.8.8"), "RATE_LIMITED");
+    expect((await auth.login("老王", "admin-pass", "8.8.8.8")).user.name).toBe("老王");
+    clock.t += 15 * 60 * 1000 + 1;
+    expect((await auth.login("大家", "shared-pass", "8.8.8.8")).user.isShared).toBe(true);
+  }, 30000);
 
   it("guests from a shared entrance pick any nickname but an account's", async () => {
     const { auth } = await withAdmin();

@@ -93,6 +93,14 @@ const RESET_TTL_MS = DAY;
 const FIRST_ADMIN_TTL_MS = 30 * DAY;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
+/**
+ * A shared account is typed by many people, often several behind one Wi-Fi: its wrong passwords
+ * count apart from personal logins and may reach these before new devices have to wait.
+ */
+export const SHARED_LOGIN_MAX_PER_IP = 30;
+export const SHARED_LOGIN_MAX_TOTAL = 100;
+/** More guesses allowed, so a longer password. */
+const SHARED_PASSWORD_MIN = 8;
 const NAME_MAX = 16;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 128;
@@ -150,9 +158,9 @@ function checkName(name: string): void {
   if (/^bot[-_ ]/i.test(name)) throw new AuthError("BAD_NAME", "“BOT-”开头的名字留给机器人");
 }
 
-function checkPassword(password: unknown): asserts password is string {
-  if (typeof password !== "string" || password.length < PASSWORD_MIN) {
-    throw new AuthError("BAD_PASSWORD", `密码至少 ${PASSWORD_MIN} 位`);
+function checkPassword(password: unknown, min = PASSWORD_MIN): asserts password is string {
+  if (typeof password !== "string" || password.length < min) {
+    throw new AuthError("BAD_PASSWORD", `${min === PASSWORD_MIN ? "" : "公共账号的"}密码至少 ${min} 位`);
   }
   if (password.length > PASSWORD_MAX) throw new AuthError("BAD_PASSWORD", "密码太长了");
 }
@@ -393,11 +401,18 @@ export class AuthService {
 
   async login(rawName: unknown, password: unknown, ip: string): Promise<SignedIn> {
     const name = cleanName(rawName);
-    const keys = [`ip:${ip}`, `name:${nameKey(name)}`];
-    if (keys.some((k) => this.recentFailures(k) >= LOGIN_MAX_FAILURES)) {
+    const user = name ? this.userByName(name) : undefined;
+    // [key, limit]: per address and per name. A shared account's typos neither lock everyone out
+    // after 10 nor block personal logins from the same address.
+    const shared = Boolean(user?.shared);
+    const ipKey = shared ? `shared-ip:${ip}` : `ip:${ip}`;
+    const nameKeyed = `name:${nameKey(name)}`;
+    const limits: Array<[string, number]> = shared
+      ? [[ipKey, SHARED_LOGIN_MAX_PER_IP], [nameKeyed, SHARED_LOGIN_MAX_TOTAL]]
+      : [[ipKey, LOGIN_MAX_FAILURES], [nameKeyed, LOGIN_MAX_FAILURES]];
+    if (limits.some(([k, max]) => this.recentFailures(k) >= max)) {
       throw new AuthError("RATE_LIMITED", "尝试次数太多，请 15 分钟后再试", 429);
     }
-    const user = name ? this.userByName(name) : undefined;
     const ok =
       typeof password === "string" &&
       password.length <= PASSWORD_MAX &&
@@ -405,11 +420,13 @@ export class AuthService {
         ? await verifyPassword(password, user.passwordHash)
         : await verifyPassword(password, await (dummyHash ??= hashPassword("not-a-password"))).then(() => false));
     if (!ok || !user) {
-      for (const k of keys) this.recordFailure(k);
+      for (const [k] of limits) this.recordFailure(k);
       throw new AuthError("BAD_LOGIN", "昵称或密码不对", 401);
     }
     if (user.disabled) throw new AuthError("DISABLED", "这个账号已被管理员停用", 403);
-    for (const k of keys) this.failures.delete(k);
+    this.failures.delete(ipKey);
+    // Someone who knows a shared password signing in does not wipe a stranger's guesses at it.
+    if (!shared) this.failures.delete(nameKeyed);
     return this.startSession(user);
   }
 
@@ -450,7 +467,7 @@ export class AuthService {
     this.requireAdmin(by);
     const name = cleanName(rawName);
     checkName(name);
-    checkPassword(password);
+    checkPassword(password, SHARED_PASSWORD_MIN);
     if (this.userByName(name)) throw new AuthError("NAME_TAKEN", "这个名字已经有人用了，换一个吧");
     const passwordHash = await hashPassword(password);
     if (this.userByName(name)) throw new AuthError("NAME_TAKEN", "这个名字已经有人用了，换一个吧");
@@ -475,7 +492,7 @@ export class AuthService {
     const user = this.userById(userId);
     if (!user) throw new AuthError("NOT_FOUND", "找不到这个账号", 404);
     if (!user.shared) throw new AuthError("NOT_SHARED", "个人账号请发重设密码链接，由本人设置");
-    checkPassword(password);
+    checkPassword(password, SHARED_PASSWORD_MIN);
     user.passwordHash = await hashPassword(password);
     this.data.sessions = this.data.sessions.filter((s) => s.userId !== user.id);
     this.persist();

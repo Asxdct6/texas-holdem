@@ -391,8 +391,8 @@ function SharedEntrances({
               </div>
               {pwFor === m.id && (
                 <form onSubmit={(e) => changePassword(e, m)} className="mt-2 flex gap-1.5">
-                  <input type="text" required minLength={6} maxLength={128} autoComplete="off" aria-label="新密码"
-                    placeholder="新密码（至少 6 位）" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+                  <input type="text" required minLength={8} maxLength={128} autoComplete="off" aria-label="新密码"
+                    placeholder="新密码（至少 8 位）" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
                     className={smallInput} />
                   <button type="submit" disabled={busy}
                     className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
@@ -408,8 +408,8 @@ function SharedEntrances({
       <form onSubmit={create} className="grid grid-cols-2 gap-1.5">
         <input type="text" required maxLength={16} autoComplete="off" aria-label="公共账号名"
           placeholder="账号名（如 clown）" value={name} onChange={(e) => setName(e.target.value)} className={smallInput} />
-        <input type="text" required minLength={6} maxLength={128} autoComplete="off" aria-label="公共账号密码"
-          placeholder="密码（至少 6 位）" value={password} onChange={(e) => setPassword(e.target.value)} className={smallInput} />
+        <input type="text" required minLength={8} maxLength={128} autoComplete="off" aria-label="公共账号密码"
+          placeholder="密码（至少 8 位）" value={password} onChange={(e) => setPassword(e.target.value)} className={smallInput} />
         <button type="submit" disabled={busy}
           className="col-span-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
           新建公共账号
