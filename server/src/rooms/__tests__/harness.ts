@@ -16,7 +16,8 @@ export interface TestClient {
 
 export async function bootServer(options: ServerOptions = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), "holdem-it-"));
-  const app = await createAppServer({ dataDir, serveClient: false, ...options });
+  // Accounts are tested on their own (auth/__tests__); the game tests play as guests.
+  const app = await createAppServer({ dataDir, serveClient: false, auth: false, ...options });
   await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
   const sockets: Socket[] = [];

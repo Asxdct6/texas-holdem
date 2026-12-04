@@ -46,6 +46,8 @@ export interface InternalPlayer {
    */
   leaving: boolean;
   preAction?: PreAction;
+  /** The account sitting here (accounts on); never sent to clients. */
+  userId?: string;
 }
 
 export interface HandFinishedEvent {

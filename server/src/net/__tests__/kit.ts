@@ -57,7 +57,8 @@ export type ServerOptions = Parameters<typeof createAppServer>[0];
 /** Boots a server on a free port with its own data directory; call `close` after the test. */
 export async function bootServer(extra: ServerOptions = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), "holdem-http-it-"));
-  const app = await createAppServer({ dataDir, serveClient: false, ...extra });
+  // Guests unless a test turns accounts on (auth.http.test.ts).
+  const app = await createAppServer({ dataDir, serveClient: false, auth: false, ...extra });
   await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
   const port = (app.server.address() as { port: number }).port;
   const base = `${app.tls ? "https" : "http"}://127.0.0.1:${port}`;
@@ -69,6 +70,7 @@ export async function bootServer(extra: ServerOptions = {}) {
     await new Promise<void>((r) => app.io.close(() => r()));
     if (app.tls) await new Promise<void>((r) => app.server.close(() => r()));
     await app.ledger.flushAll();
+    await app.auth?.flush();
     rmSync(dataDir, { recursive: true, force: true });
   };
 

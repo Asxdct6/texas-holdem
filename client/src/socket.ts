@@ -36,8 +36,9 @@ export function clearSession(): void {
   }
 }
 
+// Connected by the app once it knows who is playing (signed in, or accounts are off).
 export const socket: Socket = io({
-  autoConnect: true,
+  autoConnect: false,
   transports: ["websocket", "polling"],
   // Fall back to HTTP long-polling if WebSockets are blocked on the player's network
   // (without this, socket.io-client v4.8 only ever tries the first transport).
