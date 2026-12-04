@@ -502,7 +502,7 @@ function GameApp({
           serverRestarting={net.restarting}
           rttMs={net.rttMs}
           onStartGame={(afterHand: number) => emitChecked("game:start", { afterHand })}
-          onRestartGame={() => emitChecked("game:restart")}
+          onStopGame={() => emitChecked("game:stop")}
           onSetPaused={(paused: boolean) => emitChecked("game:toggle_pause", { paused })}
           onAction={(type: ActionType, amount: number | undefined, turnSeq: number) =>
             emitChecked("game:action", { type, amount, turnSeq })

@@ -67,6 +67,45 @@
   animation: pulseRing 1.4s ease-in-out infinite;
 }
 
+@keyframes winnerGlowSoft {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.7), 0 0 12px rgba(16, 185, 129, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.55), 0 0 20px rgba(251, 191, 36, 0.55);
+  }
+}
+
+.winner-glow-soft {
+  animation: winnerGlowSoft 1.6s ease-in-out infinite;
+}
+
+@keyframes winnerGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95), 0 0 22px rgba(251, 191, 36, 0.55), 0 0 42px rgba(16, 185, 129, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.8), 0 0 34px rgba(251, 191, 36, 0.85), 0 0 56px rgba(52, 211, 153, 0.5);
+  }
+}
+
+.winner-glow {
+  animation: winnerGlow 1.5s ease-in-out infinite;
+}
+
+@keyframes winnerGlowBig {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 1), 0 0 32px rgba(251, 191, 36, 0.85), 0 0 64px rgba(245, 158, 11, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(254, 240, 138, 0.95), 0 0 48px rgba(251, 191, 36, 1), 0 0 88px rgba(52, 211, 153, 0.7);
+  }
+}
+
+.winner-glow-big {
+  animation: winnerGlowBig 1.2s ease-in-out infinite;
+}
+
 /* ---------------------------------------------------------------------------------------
  * Table motion. Everything here is short and decorative: game state is applied at once and
  * these only illustrate the change. Tailwind's translate-* utilities use the separate
@@ -174,26 +213,66 @@
 
 /* "+amount" rising from a winner. */
 .fx-float-up {
-  animation: fxFloatUp 1400ms ease-out var(--delay, 0ms) both;
+  animation: fxFloatUp 1650ms ease-out var(--delay, 0ms) both;
 }
 @keyframes fxFloatUp {
   0% {
     opacity: 0;
-    transform: translate(-50%, -30%) scale(0.7);
+    transform: translate(-50%, -25%) scale(0.6);
   }
-  14% {
+  16% {
     opacity: 1;
-    transform: translate(-50%, -70%) scale(1.15);
+    transform: translate(-50%, -75%) scale(var(--pop-scale, 1.15));
   }
-  24% {
-    transform: translate(-50%, -80%) scale(1);
+  28% {
+    transform: translate(-50%, -85%) scale(1);
   }
-  72% {
+  76% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -190%) scale(1);
+    transform: translate(-50%, -210%) scale(1);
+  }
+}
+
+/* Expanding golden ring burst on winning seat. */
+.fx-win-ring {
+  animation: fxWinRing 940ms cubic-bezier(0.16, 0.84, 0.3, 1) var(--delay, 0ms) both;
+}
+@keyframes fxWinRing {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  15% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(var(--ring-scale, 2));
+  }
+}
+
+/* Confetti / golden sparkle particle radiating from winning seat. */
+.fx-sparkle {
+  animation: fxSparkle 980ms cubic-bezier(0.18, 0.82, 0.28, 1) var(--delay, 0ms) both;
+}
+@keyframes fxSparkle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.25) rotate(0deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--sx, 0px) * 0.35), calc(-50% + var(--sy, 0px) * 0.35)) scale(var(--sparkle-scale, 1.1)) rotate(calc(var(--rot, 90deg) * 0.4));
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--sx, 0px)), calc(-50% + var(--sy, 0px))) scale(0.35) rotate(var(--rot, 180deg));
   }
 }
 
@@ -245,12 +324,17 @@
   .fx-deal,
   .fx-flip,
   .fx-chip-in,
-  .fx-fade-up {
+  .fx-fade-up,
+  .winner-glow,
+  .winner-glow-soft,
+  .winner-glow-big {
     animation: none !important;
   }
   .fx-fly,
   .fx-bubble,
-  .fx-float-up {
+  .fx-float-up,
+  .fx-win-ring,
+  .fx-sparkle {
     display: none;
   }
 }

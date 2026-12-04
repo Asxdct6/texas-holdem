@@ -444,7 +444,9 @@ export class PokerTable {
     }
 
     this.addLog(
-      `房主一键重开牌局，全员筹码重置为 ${this.config.startingChips}`,
+      autoStart
+        ? `房主一键重开牌局，全员筹码重置为 ${this.config.startingChips}`
+        : `房主停止了游戏，全员筹码已重置为 ${this.config.startingChips}，等待点击“开始第一局”`,
       "system",
     );
 

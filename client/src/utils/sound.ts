@@ -13,6 +13,7 @@ export type SoundName =
   | "collect"
   | "payout"
   | "win"
+  | "winOther"
   | "turn"
   | "tick"
   | "tickUrgent";
@@ -163,11 +164,25 @@ const VOICES: Record<SoundName, Voice> = {
     s.noise(t, { dur: 0.45, type: "bandpass", freq: 2200, q: 0.6, gain: 0.07, attack: 0.06 });
     chipRun(s, t + 0.05, 10, [0.025, 0.055], 0.75);
   },
-  // You won: a short rising arpeggio.
-  win: (s, t) => {
-    [1046.5, 1318.5, 1568, 2093].forEach((f, i) => {
-      s.tone(t + i * 0.085, { freq: f, dur: 0.6, gain: 0.11, attack: 0.006, type: "triangle" });
-      s.tone(t + i * 0.085, { freq: f * 2, dur: 0.35, gain: 0.03, attack: 0.006 });
+  // You won: scales richness, chord fullness and coin cascade with pot size.
+  win: (s, t, k) => {
+    const notes = k >= 0.65
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093]
+      : [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    const toneGain = 0.1 + k * 0.08;
+    notes.forEach((f, i) => {
+      const at = t + i * (0.068 - k * 0.01);
+      s.tone(at, { freq: f, dur: 0.45 + k * 0.35 + i * 0.05, gain: toneGain, attack: 0.005, type: "triangle" });
+      s.tone(at, { freq: f * 2, dur: 0.3 + k * 0.15, gain: 0.03 + k * 0.035, attack: 0.005 });
+    });
+    bell(s, t + 0.3, 1046.5, 0.7 + k * 0.4, 0.1 + k * 0.08);
+    if (k >= 0.4) bell(s, t + 0.33, 1567.98, 0.7 + k * 0.4, 0.08 + k * 0.07);
+    chipRun(s, t + 0.16, 3 + Math.round(k * 10), [0.025, 0.05], 0.35 + k * 0.45);
+  },
+  // Another seat won the hand: pleasant rising 3-note chime scaled by pot size.
+  winOther: (s, t, k) => {
+    [587.33, 783.99, 987.77].forEach((f, i) => {
+      bell(s, t + i * 0.085, f, 0.45 + k * 0.25, 0.09 + 0.06 * k);
     });
   },
   // Your turn: a two-note chime, clear but not harsh.

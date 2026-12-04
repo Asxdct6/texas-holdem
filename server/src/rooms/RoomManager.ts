@@ -420,6 +420,20 @@ export class RoomManager {
       return { ok: true };
     });
 
+    this.handle<unknown>(socket, "game:stop", (): BasicAck => {
+      const { ctx, player } = this.requireSocketContext(socket);
+      if (!player.isHost) {
+        throw new Error("只有房主可以停止游戏");
+      }
+      this.clearRoomTimers(ctx);
+      ctx.table.resetGame(false);
+      this.ledger.resetRoom(ctx.table.roomCode, ctx.table.getOrderedPlayers());
+      ctx.lastActivityAt = Date.now();
+      this.syncTimersAfterStateChange(ctx);
+      this.broadcastRoom(ctx);
+      return { ok: true };
+    });
+
     this.handle<TogglePausePayload | undefined>(
       socket,
       "game:toggle_pause",

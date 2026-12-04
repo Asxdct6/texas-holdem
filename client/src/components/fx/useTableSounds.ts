@@ -69,9 +69,20 @@ export function useTableSounds({
     }
 
     if (transition.showdownNew) {
-      sfx.play("payout", { delayMs: transition.payoutAt + 40 });
+      const wonTotal = (cur.showdownResults ?? []).reduce(
+        (sum, r) => sum + Object.values(r.payouts).reduce((a, b) => a + b, 0),
+        0,
+      );
+      const wonBB = wonTotal / Math.max(1, cur.currentBigBlind);
+      const potIntensity = Math.min(1, Math.max(0, Math.log10(1 + wonBB / 2) / Math.log10(51)));
+      sfx.play("payout", { delayMs: transition.payoutAt + 40, intensity: potIntensity });
       const iWon = cur.showdownResults?.some((r) => (r.payouts[cur.myPlayerId] ?? 0) > 0);
-      if (iWon) sfx.play("win", { delayMs: transition.payoutAt + FX.payoutMs - 60 });
+      const winDelay = transition.payoutAt + FX.payoutMs - 60;
+      if (iWon) {
+        sfx.play("win", { delayMs: winDelay, intensity: potIntensity });
+      } else if (wonTotal > 0) {
+        sfx.play("winOther", { delayMs: winDelay, intensity: potIntensity });
+      }
     }
     // Driven by state changes only.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Bot, Crown, LogOut, WifiOff, UserX } from "lucide-react";
+import { Bot, Crown, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
 import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
@@ -29,6 +29,8 @@ interface SeatBadgeProps {
   isBB: boolean;
   isActive: boolean;
   isWinner: boolean;
+  winAmount?: number;
+  bigBlind?: number;
   countdownProgress: number | null; // 0..1
   canKick: boolean;
   fourColor: boolean;
@@ -52,6 +54,8 @@ export function SeatBadge({
   isBB,
   isActive,
   isWinner,
+  winAmount = 0,
+  bigBlind = 10,
   countdownProgress,
   canKick,
   fourColor,
@@ -76,6 +80,14 @@ export function SeatBadge({
 
   const isFolded = player.status === "folded" || player.status === "sitting_out";
   const best = isWinner ? player.bestCards : undefined;
+  const wonBB = isWinner ? winAmount / Math.max(1, bigBlind) : 0;
+  const winGlowClass = !isWinner
+    ? ""
+    : wonBB >= 25
+      ? "winner-glow-big border-amber-200 bg-gradient-to-b from-amber-500/35 via-emerald-950/90 to-emerald-950/95 ring-2 ring-amber-300"
+      : wonBB >= 8
+        ? "winner-glow border-amber-300 bg-gradient-to-b from-amber-500/25 via-emerald-950/90 to-emerald-950/95 ring-2 ring-amber-300/80"
+        : "winner-glow-soft border-emerald-400 bg-emerald-950/90 ring-2 ring-emerald-400/75";
 
   const dealStyle = (idx: number): CSSProperties | undefined =>
     motion.dealFrom
@@ -139,7 +151,14 @@ export function SeatBadge({
 
       {/* Player nameplate */}
       <div
-        style={isWinner ? { transitionDelay: `${motion.emphasisDelay}ms` } : undefined}
+        style={
+          isWinner
+            ? {
+                transitionDelay: `${motion.emphasisDelay}ms`,
+                animationDelay: `${motion.emphasisDelay}ms`,
+              }
+            : undefined
+        }
         className={`relative ${
           compact && !isSelf
             ? "w-24 sm:w-36 short:w-24 px-2 py-1.5"
@@ -148,13 +167,26 @@ export function SeatBadge({
           isActive
             ? "border-amber-400 bg-slate-900/95 active-turn-glow"
             : isWinner
-              ? "border-emerald-400 bg-emerald-950/90 ring-2 ring-emerald-400/75"
+              ? winGlowClass
               : isSelf
                 ? "border-sky-400/70 bg-slate-900/92"
                 : "border-slate-700/90 bg-slate-900/90"
         }`}
       >
-        {isSelf && handHint && !player.handName && !isFolded && (
+        {isWinner && (
+          <span
+            style={{ animationDelay: `${motion.emphasisDelay}ms` }}
+            className={`fx-fade-up absolute left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-400 to-yellow-300 font-extrabold text-slate-950 shadow-lg ${
+              wonBB >= 25
+                ? "-top-3.5 px-2.5 py-0.5 text-xs sm:text-sm"
+                : "-top-3 px-2 py-0.5 text-[10px] sm:text-xs"
+            }`}
+          >
+            <Trophy className={wonBB >= 25 ? "h-3.5 w-3.5" : "h-3 w-3"} />
+            {wonBB >= 25 && winAmount > 0 ? `暴赢 +${winAmount}` : "获胜"}
+          </span>
+        )}
+        {!isWinner && isSelf && handHint && !player.handName && !isFolded && (
           <span
             key={handHint}
             className="fx-fade-up absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-400/60 bg-emerald-950/95 px-2 py-0.5 text-[10px] font-bold text-emerald-200 shadow-lg sm:text-xs"

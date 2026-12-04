@@ -285,6 +285,17 @@ describe("RoomManager & Socket.IO Integration", () => {
     expect(restartAck.ok).toBe(true);
     const restarted = await restartPromise;
     expect(restarted.players).toHaveLength(9);
+
+    // Stop game returns to lobby waiting state with chips reset, then can start fresh again
+    const stopPromise = waitForState(
+      host,
+      (s) => s.phase === "lobby" && s.street === "waiting" && s.handNumber === 0,
+    );
+    const stopAck = await emitAck<BasicAck>(host, "game:stop");
+    expect(stopAck.ok).toBe(true);
+    const stopped = await stopPromise;
+    expect(stopped.players).toHaveLength(9);
+    expect(stopped.players.every((p) => p.chips === stopped.config.startingChips)).toBe(true);
   }, 15000);
 
   it("provides a persistent default room MAIN in room:list, promotes first joiner to host, and resets on empty", async () => {
