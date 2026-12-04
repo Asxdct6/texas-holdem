@@ -477,7 +477,7 @@ export class AuthService {
     writeFileSync(
       file,
       [
-        "好友德州扑克：管理员邀请链接（只能用一次，30 天内有效）",
+        "第二届Clown Major：管理员邀请链接（只能用一次，30 天内有效）",
         "在浏览器打开下面的地址（把“服务器地址”换成平时访问的 IP:端口），注册后就是管理员：",
         "",
         `  http://服务器地址/invite/${code}`,

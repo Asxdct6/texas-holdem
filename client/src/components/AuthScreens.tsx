@@ -92,7 +92,7 @@ export function LoginScreen({
   };
 
   return (
-    <AuthCard title="第二届Clown Major" subtitle="好友专属牌桌 · 登录后开始游戏">
+    <AuthCard title="第二届Clown Major" subtitle="仅限受邀好友 · 登录后开始游戏">
       {notice && <Notice tone="info">{notice}</Notice>}
       {setupRequired && (
         <Notice tone="info">
@@ -186,7 +186,7 @@ export function LinkScreen({
     else setError(res.error);
   };
 
-  const title = kind === "invite" ? "加入好友德州扑克" : "设置新密码";
+  const title = kind === "invite" ? "加入第二届Clown Major" : "设置新密码";
   if (loadError) {
     return (
       <AuthCard title={title}>
@@ -211,7 +211,7 @@ export function LinkScreen({
       {error && <Notice>{error}</Notice>}
       <form onSubmit={submit} className="space-y-4">
         {kind === "invite" ? (
-          <Field label="昵称（牌桌上显示的名字，最多 16 个字）">
+          <Field label="昵称（游戏里显示的名字，最多 16 个字）">
             <input
               name="username"
               autoComplete="username"

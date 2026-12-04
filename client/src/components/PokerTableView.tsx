@@ -1310,7 +1310,7 @@ export function PokerTableView({
                       {state.players.length < 2
                         ? "等待更多好友加入（至少 2 人可开局）..."
                         : isHost
-                          ? "全员就绪，点击“开始发牌”"
+                          ? "全员就绪，点击“开始第一局”"
                           : "等待房主开始游戏..."}
                     </div>
                   )}
@@ -1662,7 +1662,7 @@ export function PokerTableView({
                 className="relative col-span-3 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base dock:col-span-2 dock:h-12"
               >
                 <Play className="h-4 w-4 fill-current" />
-                {state.handNumber === 0 ? "开始发牌" : "立即下一局"}
+                {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
                 <Haptic />
               </button>
             ) : canPreAct || preActionExecuting ? (

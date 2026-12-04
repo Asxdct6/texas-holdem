@@ -405,7 +405,7 @@ export class RoomManager {
           table.addLog("房主暂停了自动下一局", "system");
         } else {
           table.phase = "playing";
-          table.addLog("房主恢复了自动发牌", "system");
+          table.addLog("房主恢复了自动下一局", "system");
         }
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
@@ -420,7 +420,7 @@ export class RoomManager {
         typeof payload?.turnSeq === "number" &&
         payload.turnSeq !== table.turnSeq
       ) {
-        throw new GameError("STALE", "牌桌状态已更新，本次操作已忽略");
+        throw new GameError("STALE", "局面已更新，本次操作已忽略");
       }
       table.act(player.playerId, payload?.type, payload?.amount);
       ctx.lastActivityAt = Date.now();

@@ -259,7 +259,7 @@ export class PokerTable {
     };
 
     this.playersBySeat.set(seatIndex, player);
-    this.addLog(`${nickname} 加入了牌桌（座位 ${seatIndex + 1}）`, "system");
+    this.addLog(`${nickname} 加入了房间（座位 ${seatIndex + 1}）`, "system");
     return player;
   }
 
@@ -301,7 +301,7 @@ export class PokerTable {
       player.leaving = true;
       player.connected = false;
       player.preAction = undefined;
-      this.addLog(`${player.nickname} 离开了牌桌（本局结束后离座）`, "system");
+      this.addLog(`${player.nickname} 离开了房间（本局结束后离座）`, "system");
       if (player.status === "playing") {
         this.foldOutOfTurn(player);
       }
@@ -309,7 +309,7 @@ export class PokerTable {
     }
 
     this.playersBySeat.delete(player.seatIndex);
-    this.addLog(`${player.nickname} 离开了牌桌`, "system");
+    this.addLog(`${player.nickname} 离开了房间`, "system");
 
     // If too few players remain during lobby/showdown
     if (this.getOrderedPlayers().length < 2 && this.street === "showdown") {

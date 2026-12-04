@@ -123,10 +123,10 @@ export function Lobby({
             ♠
           </div>
           <h1 className="text-xl font-bold tracking-tight text-white">
-            好友德州扑克 · Texas Hold&apos;em
+            第二届Clown Major
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            好友专属牌桌 · 服务端防作弊发牌 · 断线自动重连
+            仅限受邀好友 · 断线自动重连
           </p>
         </div>
 
@@ -226,10 +226,10 @@ export function Lobby({
             <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5 text-xs">
               <div className="flex items-center gap-1.5 font-medium text-emerald-400">
                 <Sparkles className="h-3.5 w-3.5" />
-                房间规则设置（全面适配 2–9 人桌）
+                房间规则设置（2–9 人）
               </div>
               <div className="space-y-1">
-                <span className="text-slate-400">牌桌人数 (2–9 人)</span>
+                <span className="text-slate-400">人数上限 (2–9 人)</span>
                 <div className="grid grid-cols-8 gap-1">
                   {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
                     <button
@@ -342,7 +342,7 @@ export function Lobby({
               ? "连接中..."
               : tab === "create"
                 ? "创建并入座"
-                : "加入牌桌"}
+                : "加入房间"}
           </button>
         </form>
       </div>
