@@ -223,7 +223,6 @@ describe("RoomManager & Socket.IO Integration", () => {
     const bots = nineState.players.filter((p) => p.isBot);
     expect(bots).toHaveLength(8);
     const allowedBotNames = new Set([
-      "BOT-老咩",
       "BOT-汰渍",
       "BOT-绷绷",
       "BOT-牢咔",

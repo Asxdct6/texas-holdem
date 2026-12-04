@@ -22,7 +22,6 @@ import type { RoomSnapshot, RoomStore } from "../storage/rooms.js";
 import { decideBotAction } from "./BotPlayer.js";
 
 const BOT_NAMES = [
-  "BOT-老咩",
   "BOT-汰渍",
   "BOT-绷绷",
   "BOT-牢咔",
@@ -785,6 +784,7 @@ export class RoomManager {
           if (!avail) return;
 
           const decision = decideBotAction({
+            nickname: bot.nickname,
             holeCards: bot.holeCards,
             communityCards: table.communityCards,
             avail,
