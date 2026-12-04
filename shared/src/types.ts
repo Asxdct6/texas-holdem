@@ -330,3 +330,19 @@ export interface HandDemoSummary {
   playerCount: number;
   frameCount: number;
 }
+
+export interface RoomListItem {
+  roomCode: string;
+  isDefault: boolean;
+  playerCount: number;
+  humanCount: number;
+  botCount: number;
+  maxPlayers: number;
+  smallBlind: number;
+  bigBlind: number;
+  startingChips: number;
+  hasPassword: boolean;
+  phase: "lobby" | "playing" | "paused";
+  handNumber: number;
+  playerNames: string[];
+}

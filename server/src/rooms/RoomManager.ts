@@ -11,7 +11,9 @@ import type {
   PreActionPayload,
   RebuyPayload,
   ReconnectPayload,
+  RoomConfig,
   RoomLedgerView,
+  RoomListItem,
   StartGamePayload,
   TogglePausePayload,
   UpdateConfigPayload,
@@ -100,6 +102,17 @@ export interface RoomManagerOptions {
   guestName?: (raw: unknown) => string;
 }
 
+export const DEFAULT_ROOM_CODE = "MAIN";
+const DEFAULT_ROOM_CONFIG: Partial<RoomConfig> = {
+  maxPlayers: 9,
+  startingChips: 1000,
+  smallBlind: 5,
+  bigBlind: 10,
+  enableBlindEscalation: false,
+  blindEscalationHands: 10,
+  allowRebuy: true,
+  actionTimeoutSec: 45,
+};
 const RUNOUT_STEP_MS = 950;
 const AUTO_NEXT_HAND_MS = 5500;
 const ROOM_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
@@ -133,6 +146,7 @@ export class RoomManager {
     );
     this.cleanupInterval.unref();
     if (options.store) this.restoreRooms(options.store);
+    this.ensureDefaultRoom();
   }
 
   public destroy(): void {
@@ -207,6 +221,17 @@ export class RoomManager {
         }
       }
     }
+
+    // Push the current room list right on connect so lobby clients render immediately.
+    socket.emit("room:list", this.listRooms());
+
+    this.handle<unknown>(
+      socket,
+      "room:list",
+      (): { ok: boolean; rooms: RoomListItem[] } => {
+        return { ok: true, rooms: this.listRooms() };
+      },
+    );
 
     this.handle<CreateRoomPayload>(socket, "room:create", (payload): AuthSessionAck => {
       const who = this.seatIdentity(socket, payload?.nickname);
@@ -289,11 +314,14 @@ export class RoomManager {
 
       const playerId = randomUUID();
       const sessionToken = randomBytes(24).toString("hex");
+      const hasHumanHost = ctx.table
+        .getOrderedPlayers()
+        .some((p) => p.isHost && !p.isBot && !p.leaving);
       const player = ctx.table.addPlayer(
         playerId,
         nickname,
         payload?.seatIndex,
-        false,
+        !hasHumanHost,
       );
       if (who.userId) player.userId = who.userId;
       if (who.guest) player.guest = true;
@@ -337,12 +365,18 @@ export class RoomManager {
         .getOrderedPlayers()
         .some((p) => !p.isBot && !p.leaving);
       if (!hasHuman) {
-        this.clearRoomTimers(ctx);
-        this.rooms.delete(ctx.table.roomCode);
+        if (ctx.table.roomCode === DEFAULT_ROOM_CODE) {
+          this.resetDefaultRoom(ctx);
+        } else {
+          this.clearRoomTimers(ctx);
+          this.rooms.delete(ctx.table.roomCode);
+        }
         this.scheduleSave();
+        this.broadcastRoomList();
       } else {
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
+        socket.emit("room:list", this.listRooms());
       }
       return { ok: true };
     });
@@ -940,8 +974,95 @@ export class RoomManager {
     for (const playerId of ctx.playerSockets.keys()) {
       this.safely("broadcast", () => this.emitStateTo(ctx, playerId));
     }
+    this.broadcastRoomList();
     // Every change to a table goes out through here: save it too.
     this.scheduleSave();
+  }
+
+  public listRooms(): RoomListItem[] {
+    const items: RoomListItem[] = [];
+    for (const ctx of this.rooms.values()) {
+      const players = ctx.table.getOrderedPlayers().filter((p) => !p.leaving);
+      const humanCount = players.filter((p) => !p.isBot).length;
+      const botCount = players.filter((p) => p.isBot).length;
+      items.push({
+        roomCode: ctx.table.roomCode,
+        isDefault: ctx.table.roomCode === DEFAULT_ROOM_CODE,
+        playerCount: players.length,
+        humanCount,
+        botCount,
+        maxPlayers: ctx.table.config.maxPlayers,
+        smallBlind: ctx.table.currentSmallBlind,
+        bigBlind: ctx.table.currentBigBlind,
+        startingChips: ctx.table.config.startingChips,
+        hasPassword: Boolean(ctx.password),
+        phase: ctx.table.phase,
+        handNumber: ctx.table.handNumber,
+        playerNames: players.map((p) => p.nickname),
+      });
+    }
+    items.sort((a, b) => {
+      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+      if (a.humanCount !== b.humanCount) return b.humanCount - a.humanCount;
+      return a.roomCode.localeCompare(b.roomCode);
+    });
+    return items;
+  }
+
+  private broadcastRoomList(): void {
+    const rooms = this.listRooms();
+    for (const [socketId, sock] of this.io.sockets.sockets) {
+      if (!this.socketMeta.has(socketId)) {
+        sock.emit("room:list", rooms);
+      }
+    }
+  }
+
+  private ensureDefaultRoom(): void {
+    if (this.rooms.has(DEFAULT_ROOM_CODE)) return;
+    const table = new PokerTable(
+      DEFAULT_ROOM_CODE,
+      { ...DEFAULT_ROOM_CONFIG, hasPassword: false },
+      this.tableHooks(DEFAULT_ROOM_CODE),
+    );
+    table.addLog("默认房间已就绪，欢迎固定开黑好友直接入座", "system");
+    this.rooms.set(DEFAULT_ROOM_CODE, {
+      table,
+      password: undefined,
+      sessions: new Map(),
+      playerSockets: new Map(),
+      lastActivityAt: Date.now(),
+    });
+  }
+
+  private resetDefaultRoom(ctx: RoomContext): void {
+    this.clearRoomTimers(ctx);
+    const { maxPlayers, startingChips, smallBlind, bigBlind, enableBlindEscalation, blindEscalationHands, allowRebuy, actionTimeoutSec, showHandHints } =
+      ctx.table.config;
+    const table = new PokerTable(
+      DEFAULT_ROOM_CODE,
+      {
+        maxPlayers,
+        startingChips,
+        smallBlind,
+        bigBlind,
+        enableBlindEscalation,
+        blindEscalationHands,
+        allowRebuy,
+        actionTimeoutSec,
+        showHandHints,
+        hasPassword: false,
+      },
+      this.tableHooks(DEFAULT_ROOM_CODE),
+    );
+    table.addLog("所有玩家已离开，默认房间已重置等待下一局", "system");
+    this.rooms.set(DEFAULT_ROOM_CODE, {
+      table,
+      password: undefined,
+      sessions: new Map(),
+      playerSockets: new Map(),
+      lastActivityAt: Date.now(),
+    });
   }
 
   private tableHooks(roomCode: string): TableHooks {
@@ -1014,7 +1135,9 @@ export class RoomManager {
         for (const p of table.getOrderedPlayers()) {
           if (!p.isBot) p.connected = false;
         }
-        table.addLog("服务器已更新重启，牌局已恢复", "system");
+        if (table.getOrderedPlayers().length > 0) {
+          table.addLog("服务器已更新重启，牌局已恢复", "system");
+        }
         const ctx: RoomContext = {
           table,
           password: r.password,
@@ -1032,15 +1155,27 @@ export class RoomManager {
 
   private pruneIdleRooms(): void {
     const now = Date.now();
+    let changed = false;
     for (const [code, ctx] of this.rooms.entries()) {
       const hasConnectedHuman = ctx.table
         .getOrderedPlayers()
         .some((p) => !p.isBot && p.connected);
       if (!hasConnectedHuman && now - ctx.lastActivityAt > ROOM_IDLE_TTL_MS) {
-        this.clearRoomTimers(ctx);
-        this.rooms.delete(code);
-        this.scheduleSave();
+        if (code === DEFAULT_ROOM_CODE) {
+          if (ctx.table.getOrderedPlayers().length > 0) {
+            this.resetDefaultRoom(ctx);
+            changed = true;
+          }
+        } else {
+          this.clearRoomTimers(ctx);
+          this.rooms.delete(code);
+          changed = true;
+        }
       }
+    }
+    if (changed) {
+      this.scheduleSave();
+      this.broadcastRoomList();
     }
   }
 

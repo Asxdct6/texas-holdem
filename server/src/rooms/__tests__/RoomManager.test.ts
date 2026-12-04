@@ -9,6 +9,7 @@ import type {
   HandDemo,
   HandDemoSummary,
   RoomLedgerView,
+  RoomListItem,
   RoomStateView,
 } from "@holdem/shared";
 import { createAppServer } from "../../index.js";
@@ -285,4 +286,88 @@ describe("RoomManager & Socket.IO Integration", () => {
     const restarted = await restartPromise;
     expect(restarted.players).toHaveLength(9);
   }, 15000);
+
+  it("provides a persistent default room MAIN in room:list, promotes first joiner to host, and resets on empty", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-default-room-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+    ]);
+
+    const initialList = await emitAck<{ ok: boolean; rooms: RoomListItem[] }>(
+      p1,
+      "room:list",
+    );
+    expect(initialList.ok).toBe(true);
+    expect(initialList.rooms.some((r) => r.roomCode === "MAIN" && r.isDefault)).toBe(true);
+
+    // Join default room MAIN without creating it; first joiner becomes host automatically
+    const s1Promise = waitForState(p1, (s) => s.roomCode === "MAIN" && s.players.length === 1);
+    const join1 = await emitAck<AuthSessionAck>(p1, "room:join", {
+      roomCode: "MAIN",
+      nickname: "一号好友",
+    });
+    expect(join1.ok).toBe(true);
+    const s1 = await s1Promise;
+    expect(s1.players[0].isHost).toBe(true);
+
+    // Add a bot (only host can) and verify room:list shows MAIN with 2 players
+    const botPromise = waitForState(p1, (s) => s.players.length === 2);
+    const botAck = await emitAck<BasicAck>(p1, "room:add_bots", { count: 1 });
+    expect(botAck.ok).toBe(true);
+    await botPromise;
+
+    // Also create a custom room via p2 and verify both appear with MAIN first
+    const createAck = await emitAck<AuthSessionAck>(p2, "room:create", {
+      nickname: "二号好友",
+      password: "123",
+    });
+    expect(createAck.ok).toBe(true);
+
+    const updatedList = await emitAck<{ ok: boolean; rooms: RoomListItem[] }>(
+      p1,
+      "room:list",
+    );
+    expect(updatedList.rooms).toHaveLength(2);
+    expect(updatedList.rooms[0].roomCode).toBe("MAIN");
+    expect(updatedList.rooms[0].isDefault).toBe(true);
+    expect(updatedList.rooms[0].playerCount).toBe(2);
+    expect(updatedList.rooms[0].botCount).toBe(1);
+    expect(updatedList.rooms[1].roomCode).toBe(createAck.roomCode);
+    expect(updatedList.rooms[1].hasPassword).toBe(true);
+
+    // Leaving MAIN with bots resets MAIN to 0 players rather than deleting it
+    const leaveAck = await emitAck<BasicAck>(p1, "room:leave");
+    expect(leaveAck.ok).toBe(true);
+    const afterLeaveList = await emitAck<{ ok: boolean; rooms: RoomListItem[] }>(
+      p1,
+      "room:list",
+    );
+    const mainAfter = afterLeaveList.rooms.find((r) => r.roomCode === "MAIN");
+    expect(mainAfter).toBeDefined();
+    expect(mainAfter!.playerCount).toBe(0);
+    expect(mainAfter!.botCount).toBe(0);
+  });
 });

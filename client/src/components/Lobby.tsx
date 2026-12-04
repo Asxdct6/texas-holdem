@@ -1,6 +1,19 @@
-import { useState } from "react";
-import { KeyRound, Lock, LogIn, LogOut, PlusCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
-import type { CreateRoomPayload, JoinRoomPayload } from "@holdem/shared";
+import { useRef, useState } from "react";
+import {
+  Bot,
+  Home,
+  KeyRound,
+  ListFilter,
+  Lock,
+  LogIn,
+  LogOut,
+  PlusCircle,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import type { CreateRoomPayload, JoinRoomPayload, RoomListItem } from "@holdem/shared";
 import type { AuthUser } from "../auth";
 import { shareableUrl } from "../site";
 
@@ -16,6 +29,7 @@ function savedNickname(): string {
 
 interface LobbyProps {
   initialRoomCode?: string;
+  hasInviteRoom?: boolean;
   initialNickname?: string;
   /**
    * Signed-in account (its name is the nickname, except a shared entrance's: then each device picks
@@ -24,6 +38,9 @@ interface LobbyProps {
   account?: AuthUser | null;
   /** HTTPS certificate expiry: a month before, everyone is told they will reinstall it. */
   certExpiresAt?: number | null;
+  rooms: RoomListItem[];
+  roomsLoading?: boolean;
+  onRefreshRooms?: () => void;
   onOpenAdmin?: () => void;
   onChangePassword?: () => void;
   onLogout?: () => void;
@@ -37,9 +54,13 @@ interface LobbyProps {
 
 export function Lobby({
   initialRoomCode = "",
+  hasInviteRoom = false,
   initialNickname = "",
   account,
   certExpiresAt,
+  rooms,
+  roomsLoading = false,
+  onRefreshRooms,
   onOpenAdmin,
   onChangePassword,
   onLogout,
@@ -49,18 +70,22 @@ export function Lobby({
   onJoin,
   onResume,
 }: LobbyProps) {
-  const [tab, setTab] = useState<"join" | "create">(
-    initialRoomCode ? "join" : "create",
+  const [tab, setTab] = useState<"list" | "create" | "join">(
+    hasInviteRoom && initialRoomCode ? "join" : "list",
   );
   // Accounts off or a shared entrance: the player picks a nickname.
   const picksNickname = !account || Boolean(account.isShared);
   const [guestNickname, setNickname] = useState(() =>
     // A room session left by a personal account here would suggest that account's name.
-    account?.isShared ? savedNickname() : initialNickname,
+    initialNickname || savedNickname(),
   );
   const nickname = picksNickname ? guestNickname : account!.name;
+  const nicknameInputRef = useRef<HTMLInputElement>(null);
+  const [localError, setLocalError] = useState<string | undefined>();
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [password, setPassword] = useState("");
+  const [promptRoomCode, setPromptRoomCode] = useState<string | null>(null);
+  const [roomPassword, setRoomPassword] = useState("");
 
   // Create room options
   const [maxPlayers, setMaxPlayers] = useState(6);
@@ -72,15 +97,45 @@ export function Lobby({
   const [allowRebuy, setAllowRebuy] = useState(true);
   const [actionTimeoutSec, setActionTimeoutSec] = useState(45);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (account?.isShared) {
+  const persistNicknameIfNeeded = () => {
+    if (picksNickname && nickname.trim()) {
       try {
         localStorage.setItem(NICKNAME_KEY, nickname.trim());
       } catch {
         /* private mode: asked again next time */
       }
     }
+  };
+
+  const ensureValidNickname = (): boolean => {
+    if (picksNickname && !nickname.trim()) {
+      setLocalError("请先输入你的玩家昵称");
+      nicknameInputRef.current?.focus();
+      return false;
+    }
+    setLocalError(undefined);
+    return true;
+  };
+
+  const handleJoinFromList = (room: RoomListItem, suppliedPassword?: string) => {
+    if (!ensureValidNickname()) return;
+    if (room.hasPassword && suppliedPassword === undefined) {
+      setPromptRoomCode((prev) => (prev === room.roomCode ? null : room.roomCode));
+      setRoomPassword("");
+      return;
+    }
+    persistNicknameIfNeeded();
+    onJoin({
+      roomCode: room.roomCode,
+      nickname,
+      password: suppliedPassword || undefined,
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ensureValidNickname()) return;
+    persistNicknameIfNeeded();
     if (tab === "create") {
       onCreate({
         nickname,
@@ -105,9 +160,11 @@ export function Lobby({
     }
   };
 
+  const shownError = localError || error;
+
   return (
     <div className="min-h-full flex items-center justify-center p-4 bg-[radial-gradient(circle_at_top,_#064e3b_0%,_#020617_60%)]">
-      <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
+      <div className="w-full max-w-lg rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
         {account && (
           <div className="-mt-1 mb-4 flex items-center gap-2 border-b border-slate-800 pb-3 text-xs">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-bold text-emerald-300">
@@ -160,11 +217,29 @@ export function Lobby({
 
         {certExpiresAt != null && <CertNotice expiresAt={certExpiresAt} />}
 
-        <div className="mb-5 grid grid-cols-2 rounded-xl bg-slate-800/80 p-1">
+        <div className="mb-5 grid grid-cols-3 rounded-xl bg-slate-800/80 p-1">
           <button
             type="button"
-            onClick={() => setTab("create")}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition ${
+            onClick={() => {
+              setTab("list");
+              setLocalError(undefined);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
+              tab === "list"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <ListFilter className="h-4 w-4" />
+            房间列表
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("create");
+              setLocalError(undefined);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
               tab === "create"
                 ? "bg-emerald-600 text-white shadow"
                 : "text-slate-400 hover:text-slate-200"
@@ -175,21 +250,24 @@ export function Lobby({
           </button>
           <button
             type="button"
-            onClick={() => setTab("join")}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition ${
+            onClick={() => {
+              setTab("join");
+              setLocalError(undefined);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
               tab === "join"
                 ? "bg-emerald-600 text-white shadow"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <LogIn className="h-4 w-4" />
-            加入房间
+            输码加入
           </button>
         </div>
 
-        {error && (
+        {shownError && (
           <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-            {error}
+            {shownError}
           </div>
         )}
 
@@ -203,17 +281,204 @@ export function Lobby({
           </button>
         )}
 
+        {picksNickname && tab === "list" && (
+          <div className="mb-4">
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">
+                {account?.isShared ? "你的昵称" : "玩家昵称"}
+              </span>
+              <input
+                ref={nicknameInputRef}
+                type="text"
+                maxLength={16}
+                placeholder="输入你的昵称（如：老王），再点击下方房间入座"
+                value={guestNickname}
+                onChange={(e) => {
+                  setNickname(e.target.value);
+                  if (localError) setLocalError(undefined);
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+            </label>
+          </div>
+        )}
+
+        {tab === "list" ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>当前开放房间（{rooms.length}）</span>
+              {onRefreshRooms && (
+                <button
+                  type="button"
+                  onClick={onRefreshRooms}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${roomsLoading ? "animate-spin" : ""}`} />
+                  刷新
+                </button>
+              )}
+            </div>
+
+            {rooms.length === 0 ? (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 py-8 text-center text-xs text-slate-500">
+                正在同步房间列表...
+              </div>
+            ) : (
+              <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                {rooms.map((room) => {
+                  const full = room.playerCount >= room.maxPlayers;
+                  const statusLabel =
+                    room.phase === "playing"
+                      ? `第 ${room.handNumber} 局进行中`
+                      : room.phase === "paused"
+                        ? "已暂停"
+                        : "等待开局";
+                  const statusClass =
+                    room.phase === "playing"
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                      : room.phase === "paused"
+                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                        : "bg-slate-800 text-slate-300 border-slate-700";
+
+                  return (
+                    <div
+                      key={room.roomCode}
+                      className={`rounded-xl border p-3.5 transition ${
+                        room.isDefault
+                          ? "border-emerald-500/40 bg-emerald-950/25"
+                          : "border-slate-800 bg-slate-950/60"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {room.isDefault ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+                                <Home className="h-3.5 w-3.5" />
+                                默认主桌
+                              </span>
+                            ) : (
+                              <span className="font-mono text-sm font-bold tracking-wider text-white">
+                                {room.roomCode}
+                              </span>
+                            )}
+                            {room.isDefault && (
+                              <span className="font-mono text-[11px] text-slate-400">
+                                {room.roomCode}
+                              </span>
+                            )}
+                            {room.hasPassword && (
+                              <span
+                                title="需要密码"
+                                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
+                              >
+                                <Lock className="h-3 w-3" />
+                                密码
+                              </span>
+                            )}
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${statusClass}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                            <span>
+                              人数{" "}
+                              <strong className="text-slate-200">
+                                {room.playerCount}/{room.maxPlayers}
+                              </strong>
+                              {room.botCount > 0 && (
+                                <span className="ml-1 inline-flex items-center gap-0.5 text-[11px] text-sky-300">
+                                  (<Bot className="h-3 w-3" />
+                                  {room.botCount} Bot)
+                                </span>
+                              )}
+                            </span>
+                            <span>
+                              盲注 {room.smallBlind}/{room.bigBlind}
+                            </span>
+                            <span>筹码 {room.startingChips}</span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {room.playerNames.length === 0 ? (
+                              <span className="text-[11px] text-slate-500">
+                                暂无玩家在座 · 首位入座自动成为房主
+                              </span>
+                            ) : (
+                              room.playerNames.map((name, idx) => (
+                                <span
+                                  key={`${name}-${idx}`}
+                                  className="rounded-md bg-slate-800/90 px-2 py-0.5 text-[11px] text-slate-300"
+                                >
+                                  {name}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={connecting || full}
+                          onClick={() => handleJoinFromList(room)}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                        >
+                          <LogIn className="h-3.5 w-3.5" />
+                          {full ? "已满" : "入座"}
+                        </button>
+                      </div>
+
+                      {promptRoomCode === room.roomCode && room.hasPassword && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleJoinFromList(room, roomPassword);
+                          }}
+                          className="mt-3 flex items-center gap-2 border-t border-slate-800 pt-2.5"
+                        >
+                          <input
+                            type="password"
+                            autoFocus
+                            required
+                            placeholder="输入房间密码"
+                            value={roomPassword}
+                            onChange={(e) => setRoomPassword(e.target.value)}
+                            className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={connecting}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            确认
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {picksNickname && (
             <label className="block space-y-1">
               <span className="text-xs font-medium text-slate-300">{account?.isShared ? "你的昵称" : "玩家昵称"}</span>
               <input
+                ref={nicknameInputRef}
                 type="text"
                 required
                 maxLength={16}
                 placeholder="输入你的昵称（如：老王）"
                 value={guestNickname}
-                onChange={(e) => setNickname(e.target.value)}
+                onChange={(e) => {
+                  setNickname(e.target.value);
+                  if (localError) setLocalError(undefined);
+                }}
                 className="w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               />
               {account?.isShared && (
@@ -378,6 +643,7 @@ export function Lobby({
                 : "加入房间"}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

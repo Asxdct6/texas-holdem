@@ -10,6 +10,7 @@ import type {
   PreAction,
   RoomConfig,
   RoomLedgerView,
+  RoomListItem,
   RoomStateView,
 } from "@holdem/shared";
 import {
@@ -158,6 +159,8 @@ function GameApp({
   const [accountModal, setAccountModal] = useState<"admin" | "password" | null>(null);
   const [certExpiresAt, setCertExpiresAt] = useState<number | null>(null);
   const [roomState, setRoomState] = useState<RoomStateView | null>(null);
+  const [rooms, setRooms] = useState<RoomListItem[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const net = useNetStatus();
   const [error, setError] = useState<string | undefined>();
@@ -255,14 +258,41 @@ function GameApp({
     void fetchCertExpiresAt().then(setCertExpiresAt);
   }, []);
 
+  const fetchRooms = useCallback(() => {
+    if (!socket.connected) return;
+    setRoomsLoading(true);
+    socket
+      .timeout(REQUEST_TIMEOUT_MS)
+      .emit(
+        "room:list",
+        {},
+        (err: unknown, res: { ok: boolean; rooms?: RoomListItem[] }) => {
+          setRoomsLoading(false);
+          if (!err && res?.ok && Array.isArray(res.rooms)) {
+            setRooms(res.rooms);
+          }
+        },
+      );
+  }, []);
+
   useEffect(() => {
     startNetMonitor();
 
-    const onConnect = () => attemptReconnect();
+    const onConnect = () => {
+      attemptReconnect();
+      fetchRooms();
+    };
 
     const onState = (next: RoomStateView) => {
       setRoomState(next);
       setError(undefined);
+    };
+
+    const onRoomList = (next: RoomListItem[]) => {
+      if (Array.isArray(next)) {
+        setRooms(next);
+        setRoomsLoading(false);
+      }
     };
 
     const onKicked = (payload: { reason?: string }) => {
@@ -279,6 +309,7 @@ function GameApp({
 
     socket.on("connect", onConnect);
     socket.on("room:state", onState);
+    socket.on("room:list", onRoomList);
     socket.on("room:kicked", onKicked);
     socket.on("room:replaced", onReplaced);
 
@@ -290,10 +321,11 @@ function GameApp({
       window.clearTimeout(retryTimerRef.current);
       socket.off("connect", onConnect);
       socket.off("room:state", onState);
+      socket.off("room:list", onRoomList);
       socket.off("room:kicked", onKicked);
       socket.off("room:replaced", onReplaced);
     };
-  }, [attemptReconnect]);
+  }, [attemptReconnect, fetchRooms]);
 
   const handleResumeHere = () => {
     setReplaced(false);
@@ -497,9 +529,13 @@ function GameApp({
       ) : (
         <Lobby
           initialRoomCode={queryRoomCode ?? saved?.roomCode ?? ""}
+          hasInviteRoom={Boolean(queryRoomCode)}
           initialNickname={saved?.nickname ?? ""}
           account={account}
           certExpiresAt={certExpiresAt}
+          rooms={rooms}
+          roomsLoading={roomsLoading}
+          onRefreshRooms={fetchRooms}
           onOpenAdmin={() => setAccountModal("admin")}
           // A shared entrance's password is the admins' to change.
           onChangePassword={account?.isShared ? undefined : () => setAccountModal("password")}
