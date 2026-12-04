@@ -902,6 +902,19 @@ export class PokerTable {
     }
   }
 
+  /**
+   * A street ends: "过牌/弃牌" and "过牌" never put more chips in, so they wait for the player's next
+   * decision even when that comes on the next street (tick "过牌/弃牌" after calling and the flop is
+   * checked for you). Calls were chosen before seeing the new cards: they end with the street.
+   */
+  private keepFreePreActionsForNextStreet(): void {
+    for (const p of this.playersBySeat.values()) {
+      if (p.preAction && p.preAction.kind !== "check_fold" && p.preAction.kind !== "check") {
+        p.preAction = undefined;
+      }
+    }
+  }
+
   private clearAllPreActions(): void {
     for (const p of this.playersBySeat.values()) {
       p.preAction = undefined;
@@ -998,8 +1011,8 @@ export class PokerTable {
    * with `activeSeat = null` so the server can animate Flop/Turn/River delays.
    */
   public finishBettingRound(stepByStepRunout = false): void {
-    // Pre-actions are per street.
-    this.clearAllPreActions();
+    if (this.street === "river") this.clearAllPreActions();
+    else this.keepFreePreActionsForNextStreet();
     this.refundUncalledBet();
     this.updatePotsSnapshot();
 
@@ -1025,6 +1038,8 @@ export class PokerTable {
       (p) => p.status === "playing",
     );
     if (playing.length <= 1) {
+      // Nobody left to make a decision this hand.
+      this.clearAllPreActions();
       this.activeSeat = null;
       if (!stepByStepRunout) {
         while ((this.street as Street) !== "showdown") {

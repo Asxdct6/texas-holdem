@@ -778,7 +778,8 @@ export function PokerTableView({
     });
   };
 
-  // A new street or hand invalidates pre-actions server-side; forget any optimistic value.
+  // A new street or hand can change pre-actions server-side (calls end with the street; check and
+  // check/fold carry over); forget any optimistic value and show the server's.
   useEffect(() => {
     setLocalPreAction(undefined);
   }, [state.street, state.handNumber]);
