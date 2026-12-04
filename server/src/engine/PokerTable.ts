@@ -3,10 +3,12 @@ import type {
   ActionType,
   AvailableActions,
   Card,
+  HandDemo,
   PlayerStatus,
   PotView,
   PreAction,
   PublicPlayerView,
+  ReplayFrame,
   RoomConfig,
   RoomStateView,
   ShowdownWinnerView,
@@ -62,6 +64,7 @@ export interface HandFinishedEvent {
     chipsAfter: number;
   }>;
   winnerIds: string[];
+  replay?: HandDemo;
 }
 
 export interface TableHooks {
@@ -115,6 +118,7 @@ export class PokerTable {
 
   private deck: Card[] = [];
   private logSeq = 0;
+  private replayFrames: ReplayFrame[] = [];
   private hooks: TableHooks;
 
   constructor(
@@ -420,6 +424,7 @@ export class PokerTable {
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
     this.deck = [];
+    this.replayFrames = [];
 
     for (const p of this.playersBySeat.values()) {
       p.chips = this.config.startingChips;
@@ -655,6 +660,10 @@ export class PokerTable {
         : this.findNextActingSeat(startSearchFrom);
 
     this.activeSeat = firstActor;
+    this.replayFrames = [];
+    this.recordReplayFrame(
+      `第 ${this.handNumber} 局发牌（盲注 ${this.currentSmallBlind}/${this.currentBigBlind}）`,
+    );
 
     // Check if betting is already closed (e.g. both blinds all-in or 1 playing player already covering)
     if (this.isBettingRoundComplete()) {
@@ -750,6 +759,8 @@ export class PokerTable {
       throw new Error("当前无法执行操作");
     }
 
+    let singleSurvivor: InternalPlayer | undefined;
+
     switch (type) {
       case "fold": {
         player.status = "folded";
@@ -762,8 +773,7 @@ export class PokerTable {
           (p) => p.status === "playing" || p.status === "allin",
         );
         if (nonFolded.length === 1) {
-          this.resolveAllFolded(nonFolded[0]);
-          return;
+          singleSurvivor = nonFolded[0];
         }
         break;
       }
@@ -861,6 +871,15 @@ export class PokerTable {
     player.preAction = undefined;
 
     this.updatePotsSnapshot();
+    this.recordReplayFrame(
+      `${player.nickname} ${player.lastAction ?? ""}`.trim(),
+      player.seatIndex,
+    );
+
+    if (singleSurvivor) {
+      this.resolveAllFolded(singleSurvivor);
+      return;
+    }
 
     if (this.isBettingRoundComplete()) {
       this.finishBettingRound(this.hooks.stepByStepRunout ?? false);
@@ -1086,17 +1105,23 @@ export class PokerTable {
         this.drawCard(),
         this.drawCard(),
       );
-      this.addLog(`翻牌圈：${this.communityCards.join(" ")}`, "street");
+      const msg = `翻牌圈：${this.communityCards.join(" ")}`;
+      this.addLog(msg, "street");
+      this.recordReplayFrame(msg, null);
     } else if (this.street === "flop") {
       this.street = "turn";
       this.burnCard();
       this.communityCards.push(this.drawCard());
-      this.addLog(`转牌圈：${this.communityCards[3]}`, "street");
+      const msg = `转牌圈：${this.communityCards[3]}`;
+      this.addLog(msg, "street");
+      this.recordReplayFrame(msg, null);
     } else if (this.street === "turn") {
       this.street = "river";
       this.burnCard();
       this.communityCards.push(this.drawCard());
-      this.addLog(`河牌圈：${this.communityCards[4]}`, "street");
+      const msg = `河牌圈：${this.communityCards[4]}`;
+      this.addLog(msg, "street");
+      this.recordReplayFrame(msg, null);
     }
   }
 
@@ -1164,10 +1189,9 @@ export class PokerTable {
       },
     ];
 
-    this.addLog(
-      `${survivor.nickname} 独赢底池 ${totalPot}（其余玩家弃牌）`,
-      "win",
-    );
+    const msg = `${survivor.nickname} 独赢底池 ${totalPot}（其余玩家弃牌）`;
+    this.addLog(msg, "win");
+    this.recordReplayFrame(msg, null);
     this.emitHandFinished([survivor.playerId], `${survivor.nickname} 独赢底池 ${totalPot}`);
   }
 
@@ -1276,7 +1300,48 @@ export class PokerTable {
       })
       .join(" | ");
 
+    this.recordReplayFrame(`摊牌结算：${summaryText}`, null);
     this.emitHandFinished(Array.from(allWinnerIds), summaryText);
+  }
+
+  private recordReplayFrame(
+    caption: string,
+    activeSeatOverride?: number | null,
+  ): void {
+    const players = this.getOrderedPlayers()
+      .filter((p) => p.holeCards.length > 0 || p.totalBetInHand > 0)
+      .map((p) => ({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        seatIndex: p.seatIndex,
+        chips: p.chips,
+        currentBet: p.currentBet,
+        totalBetInHand: p.totalBetInHand,
+        status: p.status,
+        isHost: p.isHost,
+        isBot: p.isBot,
+        holeCards: p.holeCards.length > 0 ? [...p.holeCards] : undefined,
+        lastAction: p.lastAction,
+        handName: p.handName,
+        bestCards: p.bestCards ? [...p.bestCards] : undefined,
+      }));
+
+    this.replayFrames.push({
+      street: this.street,
+      activeSeat:
+        activeSeatOverride !== undefined ? activeSeatOverride : this.activeSeat,
+      communityCards: [...this.communityCards],
+      pots: this.pots.map((p) => ({
+        amount: p.amount,
+        eligiblePlayerIds: [...p.eligiblePlayerIds],
+      })),
+      totalPot: this.totalPot,
+      caption,
+      players,
+      showdownResults: this.showdownResults
+        ? structuredClone(this.showdownResults)
+        : undefined,
+    });
   }
 
   private emitHandFinished(winnerIds: string[], summary: string): void {
@@ -1290,11 +1355,32 @@ export class PokerTable {
       delta: p.chips - p.chipsAtHandStart,
       chipsAfter: p.chips,
     }));
+    const now = Date.now();
+    const replay: HandDemo | undefined =
+      this.replayFrames.length > 0
+        ? {
+            id: `${this.roomCode}-h${this.handNumber}-${now}`,
+            version: 1,
+            roomCode: this.roomCode,
+            handNumber: this.handNumber,
+            timestamp: now,
+            maxPlayers: this.config.maxPlayers,
+            smallBlind: this.currentSmallBlind,
+            bigBlind: this.currentBigBlind,
+            dealerSeat: this.dealerSeat,
+            sbSeat: this.sbSeat,
+            bbSeat: this.bbSeat,
+            summary,
+            totalPot: this.totalPot,
+            frames: structuredClone(this.replayFrames),
+          }
+        : undefined;
     this.hooks.onHandFinished({
       handNumber: this.handNumber,
       summary,
       deltas,
       winnerIds,
+      replay,
     });
   }
 

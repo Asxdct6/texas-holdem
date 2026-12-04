@@ -4,6 +4,8 @@ import type {
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
+  HandDemo,
+  HandDemoSummary,
   JoinRoomPayload,
   PlayerActionPayload,
   PreActionPayload,
@@ -17,6 +19,7 @@ import type {
 import type { PublicUser } from "../auth/AuthService.js";
 import { GameError } from "../engine/errors.js";
 import { PokerTable, type TableHooks } from "../engine/PokerTable.js";
+import type { RoomDemoStore } from "../storage/demos.js";
 import type { RoomLedgerStore } from "../storage/ledger.js";
 import type { RoomSnapshot, RoomStore } from "../storage/rooms.js";
 import { decideBotAction } from "./BotPlayer.js";
@@ -88,6 +91,8 @@ export interface RoomManagerOptions {
    * throw everyone out mid-game. Rooms are restored from it when the manager starts.
    */
   store?: RoomStore;
+  /** Rolling 20-hand replay storage. */
+  demos?: RoomDemoStore;
   /**
    * Checks the nickname a guest from a shared entrance typed (accounts on): returns it cleaned, or
    * throws when it is unusable, e.g. the name of an account.
@@ -571,6 +576,29 @@ export class RoomManager {
       },
     );
 
+    this.handle<unknown>(
+      socket,
+      "room:demos",
+      (): { ok: boolean; demos: HandDemoSummary[] } => {
+        this.requireSocketContext(socket);
+        return { ok: true, demos: this.options.demos?.listSummaries() ?? [] };
+      },
+    );
+
+    this.handle<{ id?: string }>(
+      socket,
+      "room:demo_get",
+      (payload): { ok: boolean; demo: HandDemo } => {
+        this.requireSocketContext(socket);
+        const id = typeof payload?.id === "string" ? payload.id : "";
+        const demo = id ? this.options.demos?.getDemo(id) : undefined;
+        if (!demo) {
+          throw new Error("回放不存在或已被覆盖（服务器仅保留最近 100 场）");
+        }
+        return { ok: true, demo };
+      },
+    );
+
     socket.on("disconnect", () => {
       this.safely("disconnect", () => {
         const meta = this.socketMeta.get(socket.id);
@@ -926,6 +954,9 @@ export class RoomManager {
           summary: evt.summary,
           deltas: evt.deltas,
         });
+        if (evt.replay) {
+          this.options.demos?.addDemo(evt.replay);
+        }
       },
     };
   }

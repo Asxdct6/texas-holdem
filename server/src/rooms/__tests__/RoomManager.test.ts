@@ -6,6 +6,8 @@ import { io as ioc, type Socket } from "socket.io-client";
 import type {
   AuthSessionAck,
   BasicAck,
+  HandDemo,
+  HandDemoSummary,
   RoomLedgerView,
   RoomStateView,
 } from "@holdem/shared";
@@ -52,7 +54,7 @@ describe("RoomManager & Socket.IO Integration", () => {
 
   it("supports password room creation, anti-cheat card isolation, reconnect, and ledger persistence", async () => {
     const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-test-"));
-    const { server, io, roomManager, ledger } = await createAppServer({
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
       auth: false,
       dataDir: tmpData,
       serveClient: false,
@@ -67,7 +69,7 @@ describe("RoomManager & Socket.IO Integration", () => {
       for (const s of sockets) s.disconnect();
       roomManager.destroy();
       await new Promise<void>((r) => io.close(() => r()));
-      await ledger.flushAll();
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
       rmSync(tmpData, { recursive: true, force: true });
     });
 
@@ -181,6 +183,31 @@ describe("RoomManager & Socket.IO Integration", () => {
     expect(
       ledgerRes.ledger.entries.some((e) => e.type === "hand_result"),
     ).toBe(true);
+
+    // Check recorded hand demo and full hole card reveal after hand finishes
+    const demosRes = await emitAck<{ ok: boolean; demos: HandDemoSummary[] }>(
+      host,
+      "room:demos",
+    );
+    expect(demosRes.ok).toBe(true);
+    expect(demosRes.demos).toHaveLength(1);
+    expect(demosRes.demos[0].roomCode).toBe(roomCode);
+    expect(demosRes.demos[0].handNumber).toBe(1);
+
+    const demoGetRes = await emitAck<{ ok: boolean; demo: HandDemo }>(
+      host,
+      "room:demo_get",
+      { id: demosRes.demos[0].id },
+    );
+    expect(demoGetRes.ok).toBe(true);
+    expect(demoGetRes.demo.frames.length).toBeGreaterThanOrEqual(2);
+    const firstFrame = demoGetRes.demo.frames[0];
+    expect(
+      firstFrame.players.find((p) => p.playerId === createAck.playerId)?.holeCards,
+    ).toEqual(hostSelf.holeCards);
+    expect(
+      firstFrame.players.find((p) => p.playerId === goodJoin.playerId)?.holeCards,
+    ).toEqual(p2Self.holeCards);
   });
 
   it("supports adding bots up to 9 players, automated bot turns, and one-click game restart", async () => {

@@ -270,3 +270,61 @@ export interface BasicAck {
   error?: string;
   code?: AckCode;
 }
+
+export interface ReplayPlayerSnapshot {
+  playerId: string;
+  nickname: string;
+  seatIndex: number;
+  chips: number;
+  currentBet: number;
+  totalBetInHand: number;
+  status: PlayerStatus;
+  isHost: boolean;
+  isBot?: boolean;
+  holeCards?: Card[];
+  lastAction?: string;
+  handName?: string;
+  bestCards?: Card[];
+}
+
+export interface ReplayFrame {
+  street: Street;
+  activeSeat: number | null;
+  communityCards: Card[];
+  pots: PotView[];
+  totalPot: number;
+  caption: string;
+  players: ReplayPlayerSnapshot[];
+  showdownResults?: ShowdownWinnerView[];
+}
+
+export interface HandDemo {
+  id: string;
+  version: 1;
+  roomCode: string;
+  handNumber: number;
+  timestamp: number;
+  maxPlayers: number;
+  smallBlind: number;
+  bigBlind: number;
+  dealerSeat: number | null;
+  sbSeat: number | null;
+  bbSeat: number | null;
+  summary: string;
+  totalPot: number;
+  frames: ReplayFrame[];
+}
+
+export interface HandDemoSummary {
+  id: string;
+  roomCode: string;
+  handNumber: number;
+  timestamp: number;
+  maxPlayers: number;
+  smallBlind: number;
+  bigBlind: number;
+  summary: string;
+  totalPot: number;
+  playerCount: number;
+  frameCount: number;
+}

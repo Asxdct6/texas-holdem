@@ -30,6 +30,7 @@ import {
 } from "./net/tls.js";
 import { RoomManager, type RoomManagerOptions } from "./rooms/RoomManager.js";
 import { resolveDataDir } from "./storage/dataDir.js";
+import { RoomDemoStore } from "./storage/demos.js";
 import { RoomLedgerStore } from "./storage/ledger.js";
 import { RoomStore } from "./storage/rooms.js";
 
@@ -65,6 +66,8 @@ export async function createAppServer(
 
   const ledger = new RoomLedgerStore(dataDir);
   await ledger.init();
+  const demos = new RoomDemoStore(dataDir);
+  await demos.init();
 
   const authOn = options?.auth ?? process.env.AUTH !== "off";
   const auth = authOn ? new AuthService(new AuthStore(dataDir)) : undefined;
@@ -115,6 +118,7 @@ export async function createAppServer(
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
     store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
+    demos,
     guestName: auth ? (raw) => auth.guestName(raw) : undefined,
   });
   if (auth) installSocketAuth(io, auth);
@@ -226,7 +230,7 @@ export async function createAppServer(
     console.warn("[TLS] 没有找到证书，登录信息以明文传输。见 README「HTTPS」");
   }
 
-  return { app, server, io, roomManager, ledger, auth, tls };
+  return { app, server, io, roomManager, ledger, demos, auth, tls };
 }
 
 /**

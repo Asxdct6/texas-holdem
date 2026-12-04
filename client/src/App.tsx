@@ -4,6 +4,8 @@ import type {
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
+  HandDemo,
+  HandDemoSummary,
   JoinRoomPayload,
   PreAction,
   RoomConfig,
@@ -402,6 +404,56 @@ function GameApp({
         );
     });
 
+  const handleFetchDemos = (): Promise<HandDemoSummary[]> =>
+    new Promise((resolve) => {
+      socket
+        .timeout(REQUEST_TIMEOUT_MS)
+        .emit(
+          "room:demos",
+          {},
+          (
+            err: unknown,
+            res: { ok: boolean; demos?: HandDemoSummary[]; error?: string },
+          ) => {
+            if (err) {
+              showToast("获取回放列表超时，请稍后重试");
+              resolve([]);
+              return;
+            }
+            if (res?.ok && Array.isArray(res.demos)) resolve(res.demos);
+            else {
+              if (res?.error) showToast(res.error);
+              resolve([]);
+            }
+          },
+        );
+    });
+
+  const handleFetchDemo = (id: string): Promise<HandDemo | null> =>
+    new Promise((resolve) => {
+      socket
+        .timeout(REQUEST_TIMEOUT_MS)
+        .emit(
+          "room:demo_get",
+          { id },
+          (
+            err: unknown,
+            res: { ok: boolean; demo?: HandDemo; error?: string },
+          ) => {
+            if (err) {
+              showToast("加载回放超时，请稍后重试");
+              resolve(null);
+              return;
+            }
+            if (res?.ok && res.demo) resolve(res.demo);
+            else {
+              if (res?.error) showToast(res.error);
+              resolve(null);
+            }
+          },
+        );
+    });
+
   return (
     <div className="relative h-full">
       {toast && (
@@ -439,6 +491,8 @@ function GameApp({
           }
           onLeave={handleLeave}
           onFetchLedger={handleFetchLedger}
+          onFetchDemos={handleFetchDemos}
+          onFetchDemo={handleFetchDemo}
         />
       ) : (
         <Lobby

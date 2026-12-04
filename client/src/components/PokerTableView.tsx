@@ -12,6 +12,7 @@ import {
   Coins,
   Copy,
   Ellipsis,
+  Film,
   History,
   LogOut,
   Palette,
@@ -29,6 +30,8 @@ import {
 import type {
   ActionType,
   BasicAck,
+  HandDemo,
+  HandDemoSummary,
   PreAction,
   RoomConfig,
   RoomLedgerView,
@@ -48,6 +51,7 @@ import {
 } from "./fx/TableFx";
 import { FX, computeTransition, dealOrder } from "./fx/timeline";
 import { LedgerModal } from "./LedgerModal";
+import { ReplayModal } from "./ReplayModal";
 import { SettingsModal } from "./SettingsModal";
 import { sfx } from "../utils/sound";
 import { buzz, useTurnAlert, useWakeLock } from "../utils/attention";
@@ -84,6 +88,8 @@ interface PokerTableViewProps {
   onKick: (playerId: string) => void;
   onLeave: () => void;
   onFetchLedger: () => Promise<RoomLedgerView | null>;
+  onFetchDemos: () => Promise<HandDemoSummary[]>;
+  onFetchDemo: (id: string) => Promise<HandDemo | null>;
 }
 
 // Hand-tuned ergonomic seat coordinates [xPct, yPct] for 2..9 players
@@ -346,6 +352,8 @@ export function PokerTableView({
   onKick,
   onLeave,
   onFetchLedger,
+  onFetchDemos,
+  onFetchDemo,
 }: PokerTableViewProps) {
   const me = state.players.find((p) => p.playerId === state.myPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -366,6 +374,9 @@ export function PokerTableView({
   const [showLedger, setShowLedger] = useState(false);
   const [ledgerData, setLedgerData] = useState<RoomLedgerView | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [showReplays, setShowReplays] = useState(false);
+  const [demosList, setDemosList] = useState<HandDemoSummary[]>([]);
+  const [demosLoading, setDemosLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => serverNow());
   const [raiseAmount, setRaiseAmount] = useState<number>(0);
   /** Quick size the player picked (highlighted while the amount still matches it). */
@@ -633,6 +644,18 @@ export function PokerTableView({
     const data = await onFetchLedger();
     setLedgerData(data);
     setLedgerLoading(false);
+  };
+
+  const refreshDemos = async () => {
+    setDemosLoading(true);
+    const list = await onFetchDemos();
+    setDemosList(list);
+    setDemosLoading(false);
+  };
+
+  const handleOpenReplays = () => {
+    setShowReplays(true);
+    void refreshDemos();
   };
 
   const toggleFourColor = () => {
@@ -1042,6 +1065,17 @@ export function PokerTableView({
 
           <button
             type="button"
+            onClick={handleOpenReplays}
+            title="Demo 回放"
+            aria-label="Demo 回放"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <Film className="h-4 w-4 text-amber-400" />
+            <span className="hidden 2xl:inline">Demo回放</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowLogs((v) => !v)}
             title="日志"
             aria-label="日志"
@@ -1144,6 +1178,7 @@ export function PokerTableView({
                   run: toggleFourColor,
                 },
                 { key: "ledger", icon: History, label: "战绩流水", run: handleOpenLedger },
+                { key: "replays", icon: Film, label: "Demo 回放", run: handleOpenReplays },
                 {
                   key: "logs",
                   icon: ScrollText,
@@ -1716,6 +1751,17 @@ export function PokerTableView({
           ledger={ledgerData}
           loading={ledgerLoading}
           onClose={() => setShowLedger(false)}
+        />
+      )}
+
+      {showReplays && (
+        <ReplayModal
+          demos={demosList}
+          loading={demosLoading}
+          fourColor={fourColor}
+          onRefresh={() => void refreshDemos()}
+          onFetchDemo={onFetchDemo}
+          onClose={() => setShowReplays(false)}
         />
       )}
 
