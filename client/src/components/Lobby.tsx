@@ -126,7 +126,7 @@ export function Lobby({
             好友德州扑克 · Texas Hold&apos;em
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            {account ? "好友专属牌桌" : "免注册即开即玩"} · 服务端防作弊发牌 · 断线自动重连
+            好友专属牌桌 · 服务端防作弊发牌 · 断线自动重连
           </p>
         </div>
 

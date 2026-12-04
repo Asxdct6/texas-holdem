@@ -41,7 +41,7 @@ export function Notice({ tone = "error", children }: { tone?: "error" | "info"; 
 
 export function Splash({ error, onRetry }: { error?: string; onRetry?: () => void }) {
   return (
-    <AuthCard title="好友德州扑克">
+    <AuthCard title="第二届Clown Major">
       {error ? (
         <>
           <Notice>{error}</Notice>
@@ -92,7 +92,7 @@ export function LoginScreen({
   };
 
   return (
-    <AuthCard title="好友德州扑克" subtitle="好友专属牌桌 · 登录后开始游戏">
+    <AuthCard title="第二届Clown Major" subtitle="好友专属牌桌 · 登录后开始游戏">
       {notice && <Notice tone="info">{notice}</Notice>}
       {setupRequired && (
         <Notice tone="info">
