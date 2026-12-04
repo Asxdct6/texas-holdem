@@ -93,6 +93,21 @@ export function loadTls(dir: string): TlsMaterial | null {
 }
 
 /**
+ * How long an idle keep-alive connection stays open (Node's default is 5s). Players are far away
+ * (round trips of 400-700ms+): a new connection costs a TCP and a TLS round trip before the
+ * request even leaves, so a click after a few seconds of reading or typing should find the
+ * connection still there. Browsers keep idle connections for 2-5 minutes.
+ */
+export const KEEP_ALIVE_MS = 120_000;
+
+/** Applies the keep-alive above to a server that answers requests. */
+export function keepConnectionsOpen(server: http.Server): void {
+  server.keepAliveTimeout = KEEP_ALIVE_MS;
+  // Kept above keepAliveTimeout, as Node recommends, so a reused connection is never cut mid-request.
+  server.headersTimeout = KEEP_ALIVE_MS + 5_000;
+}
+
+/**
  * One port, both protocols: a TLS handshake (first byte 0x16) goes to the HTTPS server, anything
  * else to the plain HTTP one, which only offers the certificate install page and forwards devices
  * that already trust the root. Old http:// links and bookmarks keep working.
@@ -107,9 +122,15 @@ export function createDualProtocolServer(
     { key: tls.key, cert: tls.cert, minVersion: "TLSv1.3", ecdhCurve: supportedGroups() },
     secureApp,
   );
+  keepConnectionsOpen(secure);
   const plain = http.createServer(plainApp);
   const open = new Set<net.Socket>();
-  const front = net.createServer((socket) => {
+  // The front door accepts every connection, so its socket options are the ones that count:
+  // - noDelay: http.createServer turns Nagle's algorithm off by default, net.createServer does not.
+  //   With it on, a second small message (a table update right after an ack, a ping reply) waits
+  //   for the player's ACK of the first: one more round trip, 400-700ms+ here.
+  // - keepAlive: TCP probes keep home routers and mobile networks from dropping idle connections.
+  const front = net.createServer({ noDelay: true, keepAlive: true, keepAliveInitialDelay: 30_000 }, (socket) => {
     open.add(socket);
     socket.once("close", () => open.delete(socket));
     // A connection that never says anything is dropped, like http's own header timeout.

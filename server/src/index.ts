@@ -18,10 +18,12 @@ import {
   disconnectSessions,
   handshakeFromHere,
   installSocketAuth,
+  readCookie,
 } from "./auth/http.js";
 import { renderInstallPage } from "./net/installPage.js";
 import {
   createDualProtocolServer,
+  keepConnectionsOpen,
   loadTls,
   renderMobileconfig,
   type TlsMaterial,
@@ -77,6 +79,7 @@ export async function createAppServer(
     ioServer = dual.secure;
   } else {
     ioServer = http.createServer(app);
+    keepConnectionsOpen(ioServer);
     server = ioServer;
   }
 
@@ -157,15 +160,19 @@ export async function createAppServer(
   // The certificate install page: on plain HTTP for every page once HTTPS is on (devices that
   // already trust the root are forwarded), and at /ca/ over HTTPS to set up another device.
   installCertificatePages(app, tls);
+  const trusted = trustMarker(tls);
+  if (trusted) app.use(rememberTrust(trusted));
   if (tls) {
     plainApp.disable("x-powered-by");
     plainApp.get("/api/health", health);
     installCertificatePages(plainApp, tls);
+    if (trusted) plainApp.use(forwardTrusted(trusted));
     plainApp.use((_req, res) => sendInstallPage(res, tls));
   }
 
   // Serve built Vite frontend in production
   const clientDistDir = path.resolve(__dirname, "../../client/dist");
+  const assetsDir = path.join(clientDistDir, "assets") + path.sep;
   if ((options?.serveClient ?? true) && existsSync(clientDistDir)) {
     app.use(
       express.static(clientDistDir, {
@@ -174,6 +181,10 @@ export async function createAppServer(
         setHeaders: (res, filePath) => {
           if (filePath.endsWith(".html")) {
             res.setHeader("Cache-Control", "no-cache");
+          } else if (filePath.startsWith(assetsDir)) {
+            // Vite names these after their content: a new build means a new name, so a browser
+            // never needs to ask again (not even on reload, where 7 days would still revalidate).
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         },
       }),
@@ -216,6 +227,47 @@ export async function createAppServer(
   }
 
   return { app, server, io, roomManager, ledger, auth, tls };
+}
+
+/**
+ * A browser that has loaded a page over HTTPS trusts the root. It gets a cookie saying so (tied to
+ * the root, so a new root starts over), and from then on an http:// link or bookmark forwards it
+ * straight to https:// instead of first loading the install page and probing for the certificate:
+ * at 700ms a round trip that probe and the second page load cost several seconds every visit.
+ * Not Secure on purpose: it has to reach the plain-HTTP side. It holds nothing secret.
+ */
+const TRUST_COOKIE = "holdem_tls";
+
+function trustMarker(tls: TlsMaterial | null): string | null {
+  return tls?.ca ? tls.ca.fingerprint256.replace(/:/g, "").slice(0, 16).toLowerCase() : null;
+}
+
+function rememberTrust(marker: string): express.RequestHandler {
+  return (req, res, next) => {
+    const isPage = req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
+    if (isPage && readCookie(req.headers.cookie, TRUST_COOKIE) !== marker) {
+      res.append(
+        "Set-Cookie",
+        `${TRUST_COOKIE}=${marker}; Path=/; Max-Age=${2 * 366 * 86_400}; HttpOnly; SameSite=Lax`,
+      );
+    }
+    next();
+  };
+}
+
+function forwardTrusted(marker: string): express.RequestHandler {
+  return (req, res, next) => {
+    const host = req.headers.host;
+    if (
+      (req.method === "GET" || req.method === "HEAD") &&
+      host &&
+      readCookie(req.headers.cookie, TRUST_COOKIE) === marker
+    ) {
+      res.set("Cache-Control", "no-store").redirect(302, `https://${host}${req.originalUrl}`);
+      return;
+    }
+    next();
+  };
 }
 
 function sendInstallPage(res: express.Response, tls: TlsMaterial | null): void {

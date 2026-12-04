@@ -178,6 +178,32 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
     expect((await request(`${srv.base}/ca/`, { ca })).text).toContain(new X509Certificate(ca).fingerprint256);
   });
 
+  it("forwards a browser that loaded a page over HTTPS straight there next time", async () => {
+    const srv = await boot({ tlsDir: path.join(caDir, "server") });
+    const plain = `http://127.0.0.1:${srv.port}`;
+    // A page loaded over HTTPS proves the browser trusts the root: it gets a cookie tied to it.
+    const page = await request(`${srv.base}/?room=ABC123`, { ca, headers: { accept: "text/html" } });
+    const cookie = String(page.headers["set-cookie"]).split(";")[0];
+    const marker = new X509Certificate(ca).fingerprint256.replace(/:/g, "").slice(0, 16).toLowerCase();
+    expect(cookie).toBe(`holdem_tls=${marker}`);
+    expect(String(page.headers["set-cookie"])).not.toMatch(/Secure/); // it has to reach plain HTTP
+    // API calls do not set it, and requests over HTTPS keep the connection for a while.
+    const api = await request(`${srv.base}/api/server-info`, { ca });
+    expect(api.headers["set-cookie"]).toBeUndefined();
+    expect(api.headers["keep-alive"]).toBe("timeout=120");
+
+    const forwarded = await request(`${plain}/?room=ABC123`, { headers: { cookie } });
+    expect(forwarded.status).toBe(302);
+    expect(forwarded.headers.location).toBe(`https://127.0.0.1:${srv.port}/?room=ABC123`);
+    // Without it, or with one from an older root, the install page probes first as before.
+    expect((await request(`${plain}/`)).text).toContain("先给这台设备装一次证书");
+    const stale = await request(`${plain}/`, { headers: { cookie: "holdem_tls=0123456789abcdef" } });
+    expect(stale.text).toContain("先给这台设备装一次证书");
+    // The install page itself and the deploy check are never forwarded.
+    expect((await request(`${plain}/ca/`, { headers: { cookie } })).text).toContain("先给这台设备装一次证书");
+    expect((await request(`${plain}/api/health`, { headers: { cookie } })).json.ok).toBe(true);
+  });
+
   it("plays over wss", async () => {
     const srv = await boot({ tlsDir: path.join(caDir, "server") });
     const { socket, error } = await srv.connect(undefined, {}, ca);
