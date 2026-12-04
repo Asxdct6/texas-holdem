@@ -116,6 +116,8 @@ export interface TogglePausePayload {
 export interface PingAck {
   /** Server wall-clock time (ms) when the ping was handled; used for clock-offset estimation. */
   t: number;
+  /** Longest hold-up of the server's event loop in the last 10-20 s (ms): the server's own share. */
+  lag?: number;
 }
 
 export interface RebuyPayload {
