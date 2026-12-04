@@ -54,6 +54,7 @@ import { buzz, useTurnAlert, useWakeLock } from "../utils/attention";
 import { SoundButton, VolumeSlider, useSoundSettings } from "./SoundControl";
 import { chipIntensity, useTableSounds } from "./fx/useTableSounds";
 import { serverNow } from "../net";
+import { shareableUrl } from "../site";
 
 interface PokerTableViewProps {
   state: RoomStateView;
@@ -615,7 +616,8 @@ export function PokerTableView({
   const prevBoardCount = transition?.sameHand ? transition.prev.communityCards.length : 0;
 
   const handleCopyInvite = async () => {
-    const url = `${window.location.origin}/?room=${state.roomCode}`;
+    // http:// on purpose: a friend without the certificate lands on the install guide.
+    const url = shareableUrl(`/?room=${state.roomCode}`);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);

@@ -17,12 +17,14 @@ import {
   socket,
 } from "./socket";
 import { startNetMonitor, useNetStatus } from "./net";
+import { fetchCertExpiresAt } from "./site";
 import { Lobby } from "./components/Lobby";
 import { PokerTableView } from "./components/PokerTableView";
 
 const REQUEST_TIMEOUT_MS = 10000;
 
 export function App() {
+  const [certExpiresAt, setCertExpiresAt] = useState<number | null>(null);
   const [roomState, setRoomState] = useState<RoomStateView | null>(null);
   const [connecting, setConnecting] = useState(false);
   const net = useNetStatus();
@@ -81,6 +83,10 @@ export function App() {
           }
         },
       );
+  }, []);
+
+  useEffect(() => {
+    void fetchCertExpiresAt().then(setCertExpiresAt);
   }, []);
 
   useEffect(() => {
@@ -274,6 +280,7 @@ export function App() {
         <Lobby
           initialRoomCode={queryRoomCode ?? saved?.roomCode ?? ""}
           initialNickname={saved?.nickname ?? ""}
+          certExpiresAt={certExpiresAt}
           connecting={connecting}
           error={error}
           onCreate={handleCreate}

@@ -1,6 +1,6 @@
 # ♠ 好友德州扑克 · Texas Hold'em Web
 
-轻量级、低内存占用的 **2–9 人联机无限注德州扑克（No-Limit Texas Hold'em）** 网页应用。专为朋友私下开黑与 **2C2G / 低带宽云服务器** 设计，无需注册账号、无需安装 App，打开浏览器即可开局。
+轻量级、低内存占用的 **2–9 人联机无限注德州扑克（No-Limit Texas Hold'em）** 网页应用。专为朋友私下开黑与 **2C2G / 低带宽云服务器** 设计，无需注册账号、无需安装 App，打开浏览器即可开局；没有域名也能用 HTTPS（见 [HTTPS](#-https私有根证书不用域名)）。
 
 ---
 
@@ -105,9 +105,10 @@ npm run dev:lag
 | `PORT` | `3000` | HTTP 与 WebSocket 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址（若配合本机 Nginx 反代可设为 `127.0.0.1`） |
 | `NODE_ENV` | `development` | 生产环境请设为 `production` |
-| `DATA_DIR` | `./data` | 房间战绩流水 JSON 文件存储目录 |
+| `DATA_DIR` | `./data` | 数据目录：战绩流水、房间存档 `rooms.json`、证书 `tls/` |
+| `TLS_DIR` | `$DATA_DIR/tls` | 服务器证书目录（`server.key`、`server.crt`、`ca.crt`）；有证书就在同一端口启用 HTTPS |
 
-健康检查接口：`GET /api/health`（返回房间数、运行时间与内存占用）。
+健康检查接口：`GET /api/health`（返回房间数、运行时间与内存占用；启用 HTTPS 后用 http:// 和 https:// 访问都能拿到）。
 
 ---
 
@@ -171,6 +172,8 @@ pm2 startup
 - `DEPLOY_USER`：SSH 用户名（如 `root`）
 - `DEPLOY_SSH_KEY`：用于免密登录服务器的 SSH 私钥
 
+可选：再配置 `TLS_SERVER_KEY`、`TLS_SERVER_CERT`、`TLS_CA_CERT` 三个 Secret（见下一节），部署时会校验它们是否配套、是否过期，然后放到服务器 `/opt/texas-holdem/data/tls/`（权限 600，日志里不打印内容），证书有变化时自动重启容器。不配置就不动服务器上已有的证书。
+
 ---
 
 #### Nginx 反向代理（含 WebSocket 与 Gzip）
@@ -180,6 +183,53 @@ pm2 startup
 ```bash
 nginx -t && systemctl reload nginx
 ```
+
+> 用 Nginx 做 HTTPS 时，证书配在 Nginx 上，**不要**再往 `data/tls/` 放证书（否则 Nginx 用 http:// 转发过来只会看到证书安装页）。
+
+---
+
+## 🔐 HTTPS（私有根证书，不用域名）
+
+没有域名，也能让大家用 `https://服务器IP:3000` 加密访问：我们自己做一张**私有根证书**（2 年有效），每台设备装上并信任它，服务器拿根证书签发的证书提供 HTTPS。证书只管“连的是真服务器、传输加密”，不管谁能进来：知道地址的人照样能进房间。
+
+### 1. 做证书（在保管根证书的那台电脑上）
+
+需要 `bash` 和 OpenSSL 3 以上（Linux 自带；macOS 自带的是 LibreSSL，也能用，但根证书私钥只能用较弱的方式加密，建议 `brew install openssl`）。
+
+```bash
+scripts/tls/holdem-ca.sh init 服务器公网IP     # 生成根证书，2 年有效；会让你设一个口令
+scripts/tls/holdem-ca.sh issue                # 签服务器证书，和根证书同时到期（提前 1 天）
+scripts/tls/holdem-ca.sh rotate [新IP]        # 快到期时：换一个新根证书并签好服务器证书
+scripts/tls/holdem-ca.sh show                 # 查看指纹和到期时间
+```
+
+文件默认放在 `~/holdem-ca/`（可用 `HOLDEM_CA_DIR` 改）。`ca.key` 是根证书私钥，用口令加密（AES-256，口令经 scrypt 加固，每猜一次都要耗费可观的内存和时间）：**只留在这台电脑上，口令另外记好，两样都不要放进仓库或服务器**。谁拿到它们，谁就能签出所有装了根证书的设备都信任的证书；所以根证书被限定为只对这一个 IP 有效、只能用于网站（nameConstraints + extendedKeyUsage），别的网站和用途一律无效，而且 2 年后自动失效。
+
+**算法**：证书用 ECDSA **P-384** + SHA-384。2026 年 12 月 NSA 的公告把 256 位椭圆曲线（P-256、X25519、Ed25519）列为需要清点替换的对象，根证书推荐 RSA-3072 或 P-384；浏览器目前还不接受后量子签名（ML-DSA）的证书，所以先用 P-384，以后浏览器支持了再换。服务器只接受 TLS 1.3，密钥交换只用后量子混合的 **X25519MLKEM768**（iOS/macOS 26 起的 Safari、新版 Chrome/Edge/Firefox）或 **P-384**（其他设备），不接受单独的 X25519 或 P-256。不支持后量子的旧设备建立连接时会多一次往返（握手时服务器要求它改用 P-384），只影响连接建立那一下。服务器启动时如果发现证书还是 256 位曲线，日志会提醒用新脚本重新生成。
+
+### 2. 把服务器证书交给服务器（二选一）
+
+`issue` 生成的 `~/holdem-ca/server/` 里有三个文件：`server.key`（服务器私钥）、`server.crt`、`ca.crt`（公开的根证书，安装页提供下载）。
+
+- **走自动部署**：仓库管理员设置三个 Secret，下次部署自动放上去：
+  ```bash
+  gh secret set TLS_SERVER_KEY  < ~/holdem-ca/server/server.key
+  gh secret set TLS_SERVER_CERT < ~/holdem-ca/server/server.crt
+  gh secret set TLS_CA_CERT     < ~/holdem-ca/server/ca.crt
+  ```
+- **手动**：复制到服务器的 `/opt/texas-holdem/data/tls/`，再重启容器（`docker compose -f deploy/docker-compose.prod.yml restart`）。
+
+服务器启动时日志会显示 `[TLS] HTTPS 已启用，服务器证书还有 N 天到期`。
+
+**每 2 年换一次**：还剩不到 30 天时，服务器日志会提醒，**大厅也会提醒所有人**到期日期，以及换证书后要重新装一次。到时在同一台电脑上运行 `rotate`（旧的根证书会移到 `~/holdem-ca/archive/`），按上面的方法把新的三个文件交给服务器。换上之后，每台设备打开 `http://服务器IP:3000` 按安装页重新装一次新证书，旧的可以删掉。证书名字里带着到期年月（如 `Holdem Friends Root CA (until 2028-12)`），新旧一眼能分开。
+
+只是服务器私钥泄露、根证书没问题时，用 `issue` 重新签一个服务器证书就够了，大家设备上不用动。
+
+### 3. 每台设备装根证书（每 2 年一次）
+
+HTTPS 和 HTTP 共用 3000 端口。还没装证书的设备打开 `http://服务器IP:3000`（包括以前的旧链接和书签），会看到一个安装说明页：按 iPhone/iPad、安卓、Mac、Windows 分别写好了步骤，提供证书下载（iPhone 是描述文件 `.mobileconfig`）和 SHA-256 指纹（可以和管理员在群里发的核对）。装好后点“装好了，进入”，页面检测到证书已被信任就自动跳到 https://。已经装好的设备打开 http:// 链接也会自动跳转。牌桌上“复制邀请链接”给出的也是 http:// 地址，所以发给还没装证书的朋友，他会先看到安装页，而不是浏览器的安全警告。
+
+要点：iPhone 上装完描述文件后，还要去 **设置 → 通用 → 关于本机 → 证书信任设置** 打开开关，这步最容易漏；iPhone 上的 Chrome 也用系统的证书，装一次 Safari 和 Chrome 都能用。火狐浏览器有自己的证书库，建议用 Safari、Chrome 或 Edge。安装页底部写了各平台删除旧证书的位置（iPhone 在 **设置 → 通用 → VPN 与设备管理**）。
 
 ---
 

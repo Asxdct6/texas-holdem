@@ -60,6 +60,59 @@ jobs:
         run: |
           scp -i ~/.ssh/deploy_key holdem-deploy.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/holdem-deploy.tar.gz"
 
+      # Optional: with the three TLS_* secrets set, the server speaks HTTPS on the same port
+      # (see README "HTTPS 与账号"). Without them the certificate files on the server are left alone.
+      # Nothing here prints the files; they go over ssh's stdin, never through a temp file.
+      - name: Install HTTPS certificate (if configured)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          TLS_SERVER_KEY: ${{ secrets.TLS_SERVER_KEY }}
+          TLS_SERVER_CERT: ${{ secrets.TLS_SERVER_CERT }}
+          TLS_CA_CERT: ${{ secrets.TLS_CA_CERT }}
+        run: |
+          if [ -z "$TLS_SERVER_KEY" ] || [ -z "$TLS_SERVER_CERT" ] || [ -z "$TLS_CA_CERT" ]; then
+            echo "TLS secrets not set: leaving the server's certificate as it is."
+            exit 0
+          fi
+          umask 077
+          tls="$RUNNER_TEMP/tls"
+          mkdir -p "$tls"
+          trap 'rm -rf "$tls"' EXIT
+          printf '%s\n' "$TLS_SERVER_KEY" | tr -d '\r' > "$tls/server.key"
+          printf '%s\n' "$TLS_SERVER_CERT" | tr -d '\r' > "$tls/server.crt"
+          printf '%s\n' "$TLS_CA_CERT" | tr -d '\r' > "$tls/ca.crt"
+          openssl verify -CAfile "$tls/ca.crt" "$tls/server.crt" >/dev/null \
+            || { echo "TLS_SERVER_CERT is not signed by TLS_CA_CERT" >&2; exit 1; }
+          openssl x509 -in "$tls/server.crt" -noout -checkend 0 >/dev/null \
+            || { echo "TLS_SERVER_CERT has expired: run scripts/tls/holdem-ca.sh rotate" >&2; exit 1; }
+          [ "$(openssl pkey -in "$tls/server.key" -pubout | sha256sum)" = \
+            "$(openssl x509 -in "$tls/server.crt" -noout -pubkey | sha256sum)" ] \
+            || { echo "TLS_SERVER_KEY does not belong to TLS_SERVER_CERT" >&2; exit 1; }
+          openssl x509 -in "$tls/server.crt" -noout -enddate
+          tar -czf - -C "$tls" server.key server.crt ca.crt |
+            ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
+              set -e
+              umask 077
+              dir=/opt/texas-holdem/data/tls
+              incoming=/opt/texas-holdem/.tls-incoming
+              rm -rf "$incoming"
+              mkdir -p "$dir" "$incoming"
+              tar -xzf - -C "$incoming"
+              changed=
+              for f in server.key server.crt ca.crt; do
+                cmp -s "$incoming/$f" "$dir/$f" || changed=1
+              done
+              if [ -n "$changed" ]; then
+                mv -f "$incoming"/server.key "$incoming"/server.crt "$incoming"/ca.crt "$dir"/
+                touch /opt/texas-holdem/.tls-changed
+                echo "HTTPS certificate updated"
+              else
+                echo "HTTPS certificate unchanged"
+              fi
+              rm -rf "$incoming"
+            '
+
       - name: Deploy & verify container
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -71,8 +124,15 @@ jobs:
             tar -xzf /tmp/holdem-deploy.tar.gz -C /opt/texas-holdem
             rm -f /tmp/holdem-deploy.tar.gz
             cd /opt/texas-holdem
-            docker compose -f deploy/docker-compose.prod.yml up -d --build
+            # A new certificate is read at startup: restart even when the image did not change.
+            recreate=
+            if [ -f .tls-changed ]; then recreate=--force-recreate; rm -f .tls-changed; fi
+            docker compose -f deploy/docker-compose.prod.yml up -d --build $recreate
             docker image prune -f >/dev/null 2>&1 || true
             sleep 2
+            # Plain HTTP keeps answering /api/health; with a certificate, check HTTPS too (the
+            # certificate names the public IP, not 127.0.0.1, hence -k).
             curl -fsS http://127.0.0.1:3000/api/health
+            echo
+            if [ -f data/tls/server.crt ]; then curl -kfsS https://127.0.0.1:3000/api/health; echo; fi
           '
