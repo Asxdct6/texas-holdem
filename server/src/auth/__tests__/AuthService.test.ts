@@ -9,6 +9,8 @@ import {
   AuthStore,
   FIRST_ADMIN_FILE,
   SESSION_TTL_MS,
+  SHARED_LOGIN_MAX_PER_IP,
+  SHARED_LOGIN_MAX_TOTAL,
 } from "../AuthService.js";
 
 const dirs: string[] = [];
@@ -171,6 +173,78 @@ describe("AuthService", () => {
     await auth.changePassword(here.user.id, "admin-pass", "brand-new", here.sessionId);
     expect(auth.authenticate(a.token)).not.toBeNull();
     expect(auth.authenticate(b.token)).toBeNull();
+  });
+
+  it("a shared entrance: many devices sign in with it, and only admins manage it", async () => {
+    const { auth, admin } = await withAdmin();
+    const friend = await auth.register(auth.createInvite(admin.user).code, "小明", "ming-pass");
+    await rejects(auth.createSharedAccount(friend.user, "大家", "shared-pass"), "FORBIDDEN");
+    expect(auth.hasSharedEntrance()).toBe(false);
+    const shared = await auth.createSharedAccount(admin.user, "大家", "shared-pass");
+    expect(shared).toMatchObject({ name: "大家", isAdmin: false, isShared: true });
+    expect(auth.hasSharedEntrance()).toBe(true);
+    await rejects(auth.createSharedAccount(admin.user, "小明", "shared-pass"), "NAME_TAKEN");
+
+    const a = await auth.login("大家", "shared-pass", "ip1");
+    const b = await auth.login("大家", "shared-pass", "ip2");
+    expect(a.user.isShared).toBe(true);
+    expect(auth.listUsers().find((u) => u.id === shared.id)!.devices).toBe(2);
+
+    // Nobody signed in with it can lock the others out; it is never an admin; no reset links.
+    const here = auth.authenticate(a.token)!;
+    await rejects(auth.changePassword(here.user.id, "shared-pass", "mine-now", here.sessionId), "SHARED");
+    await rejects(() => auth.updateUser(admin.user, shared.id, { isAdmin: true }), "SHARED");
+    await rejects(() => auth.createResetLink(admin.user, shared.id), "SHARED");
+    await rejects(auth.setSharedPassword(admin.user, friend.user.id, "whatever"), "NOT_SHARED");
+    await rejects(auth.setSharedPassword(friend.user, shared.id, "whatever"), "FORBIDDEN");
+
+    // A new password from an admin signs every device out.
+    await auth.setSharedPassword(admin.user, shared.id, "next-pass");
+    expect(auth.authenticate(a.token)).toBeNull();
+    expect(auth.authenticate(b.token)).toBeNull();
+    await rejects(auth.login("大家", "shared-pass", "ip3"), "BAD_LOGIN");
+    expect((await auth.login("大家", "next-pass", "ip3")).user.isShared).toBe(true);
+
+    auth.updateUser(admin.user, shared.id, { disabled: true });
+    expect(auth.hasSharedEntrance()).toBe(false);
+    await rejects(auth.login("大家", "next-pass", "ip3"), "DISABLED");
+  });
+
+  it("a shared account allows more typos, counted apart from personal logins", async () => {
+    const { auth, admin, clock } = await withAdmin();
+    await rejects(auth.createSharedAccount(admin.user, "大家", "short1"), "BAD_PASSWORD"); // 8 at least
+    await auth.createSharedAccount(admin.user, "大家", "shared-pass");
+    const typos = (n: number, ip: (i: number) => string) =>
+      Promise.all(Array.from({ length: n }, (_, i) => rejects(auth.login("大家", "wrong", ip(i)), "BAD_LOGIN")));
+
+    // A table of friends behind one Wi-Fi typing it wrong: well past the personal limit of 10...
+    await typos(SHARED_LOGIN_MAX_PER_IP - 1, () => "9.9.9.9");
+    expect((await auth.login("大家", "shared-pass", "9.9.9.9")).user.isShared).toBe(true);
+    // ...and those typos never held up a personal login from there.
+    expect((await auth.login("老王", "admin-pass", "9.9.9.9")).user.name).toBe("老王");
+
+    // One address guessing on: it waits, others still get in.
+    await typos(SHARED_LOGIN_MAX_PER_IP, () => "6.6.6.6");
+    await rejects(auth.login("大家", "shared-pass", "6.6.6.6"), "RATE_LIMITED");
+    expect((await auth.login("大家", "shared-pass", "7.7.7.7")).user.isShared).toBe(true);
+
+    // Guessing from everywhere: every new device waits; signing in did not wipe the count.
+    const left = SHARED_LOGIN_MAX_TOTAL - (2 * SHARED_LOGIN_MAX_PER_IP - 1);
+    await typos(left, (i) => `10.0.${Math.floor(i / 20)}.${i % 20}`);
+    await rejects(auth.login("大家", "shared-pass", "8.8.8.8"), "RATE_LIMITED");
+    expect((await auth.login("老王", "admin-pass", "8.8.8.8")).user.name).toBe("老王");
+    clock.t += 15 * 60 * 1000 + 1;
+    expect((await auth.login("大家", "shared-pass", "8.8.8.8")).user.isShared).toBe(true);
+  }, 30000);
+
+  it("guests from a shared entrance pick any nickname but an account's", async () => {
+    const { auth } = await withAdmin();
+    expect(auth.guestName("  阿强 ")).toBe("阿强");
+    await rejects(() => auth.guestName("老王"), "NAME_TAKEN");
+    await rejects(() => auth.guestName("老\u200b王"), "NAME_TAKEN"); // an invisible character
+    await rejects(() => auth.guestName("ＢＯＴ-1"), "BAD_NAME"); // full-width letters
+    await rejects(() => auth.guestName("   "), "BAD_NAME");
+    await rejects(() => auth.guestName("一二三四五六七八九十一二三四五六七"), "BAD_NAME");
   });
 
   it("writes a new admin link when the recovery file is dropped in the data dir", async () => {
