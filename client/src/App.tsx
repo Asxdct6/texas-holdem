@@ -17,7 +17,7 @@ import {
   socket,
 } from "./socket";
 import { setConnectionWanted, startNetMonitor, useNetStatus } from "./net";
-import { authApi, type AuthUser } from "./auth";
+import { authApi, cacheUser, loadCachedUser, type AuthUser } from "./auth";
 import { fetchCertExpiresAt } from "./site";
 import { AdminPanel, ChangePasswordModal } from "./components/AccountModals";
 import { LinkScreen, LoginScreen, Splash } from "./components/AuthScreens";
@@ -45,32 +45,71 @@ type AuthState =
  */
 export function App() {
   const [route, setRoute] = useState<Route>(parseRoute);
-  const [auth, setAuth] = useState<AuthState>({ status: "loading" });
-
-  const check = useCallback(async () => {
-    setAuth({ status: "loading" });
-    const res = await authApi.me();
-    if (res.ok) setAuth({ status: "in", user: res.authDisabled ? null : res.user });
-    else if (res.status === 401) setAuth({ status: "anon", setupRequired: Boolean(res.setupRequired) });
-    else setAuth({ status: "error", error: res.error });
+  // Signed in here before: straight to the lobby (and the game connection), checked meanwhile.
+  const [auth, setAuthState] = useState<AuthState>(() => {
+    const cached = loadCachedUser();
+    return cached ? { status: "in", user: cached } : { status: "loading" };
+  });
+  /** Counts changes of who is signed in: a check answered after a newer change is dropped. */
+  const authGen = useRef(0);
+  const setAuth = useCallback((next: AuthState) => {
+    authGen.current += 1;
+    setAuthState(next);
   }, []);
+  /** Whether this page already knows (or is finding out) who is signed in. */
+  const checked = useRef(false);
+
+  /** quiet: the page is already showing the cached account; only a definite answer changes it. */
+  const check = useCallback(
+    async (quiet = false) => {
+      if (!quiet) setAuth({ status: "loading" });
+      const gen = authGen.current;
+      const res = await authApi.me();
+      if (gen !== authGen.current) return;
+      if (res.ok) {
+        const user = res.authDisabled ? null : res.user;
+        cacheUser(user);
+        setAuth({ status: "in", user });
+      } else if (res.status === 401) {
+        cacheUser(null);
+        setAuth({
+          status: "anon",
+          setupRequired: Boolean(res.setupRequired),
+          // It was showing this device's account: say why it is asking again.
+          notice: quiet ? "登录已失效，请重新登录" : undefined,
+        });
+      } else if (!quiet) {
+        setAuth({ status: "error", error: res.error });
+      }
+    },
+    [setAuth],
+  );
 
   useEffect(() => {
-    if (route.kind === "main") void check();
+    if (route.kind !== "main" || checked.current) return;
+    checked.current = true;
+    void check(auth.status === "in");
+    // Only once per page: signing in or out later says who it is without asking the server again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.kind, check]);
 
   // Stable: the game's connection effect depends on it.
   const signedOut = useCallback(
-    (notice?: string) => setAuth({ status: "anon", setupRequired: false, notice }),
-    [],
+    (notice?: string) => {
+      cacheUser(null);
+      setAuth({ status: "anon", setupRequired: false, notice });
+    },
+    [setAuth],
   );
 
   const signedIn = (user: AuthUser) => {
+    cacheUser(user);
+    checked.current = true; // the server just said who this is
+    setAuth({ status: "in", user });
     if (route.kind !== "main") {
       window.history.replaceState(null, "", "/");
       setRoute({ kind: "main" });
     }
-    setAuth({ status: "in", user });
   };
 
   if (route.kind !== "main") {
@@ -90,7 +129,7 @@ export function App() {
     case "loading":
       return <Splash />;
     case "error":
-      return <Splash error={auth.error} onRetry={check} />;
+      return <Splash error={auth.error} onRetry={() => void check()} />;
     case "anon":
       return <LoginScreen setupRequired={auth.setupRequired} notice={auth.notice} onSignedIn={signedIn} />;
     case "in":
@@ -171,6 +210,12 @@ function GameApp({
   // Connect for as long as this player is signed in.
   useEffect(() => {
     setConnectionWanted(true);
+    // Ask for our seat back in the packet that opens the connection: the table arrives a round
+    // trip sooner. room:reconnect (attemptReconnect, on "connect") still follows as the check.
+    socket.auth = (cb) => {
+      const s = loadSavedSession();
+      cb(s && !replacedRef.current ? { resume: { roomCode: s.roomCode, sessionToken: s.sessionToken } } : {});
+    };
     socket.connect();
     const onConnectError = (err: Error) => {
       if (err.message === "unauthorized") onSignedOut("登录已失效，请重新登录");
@@ -186,6 +231,7 @@ function GameApp({
       socket.off("auth:ended", onEnded);
       setConnectionWanted(false);
       socket.disconnect();
+      socket.auth = {};
     };
   }, [onSignedOut]);
 

@@ -84,6 +84,32 @@ export const authApi = {
     ),
 };
 
+const ACCOUNT_KEY = "holdem_account_v1";
+
+/**
+ * The account this device was last signed in as. The next visit shows the lobby and opens the
+ * game connection with it straight away, while /api/auth/me confirms it in the background: on a
+ * far-away server that check is a whole round trip the player no longer waits for. Nothing secret
+ * (the session itself stays in its HttpOnly cookie): the server still decides on every request.
+ */
+export function loadCachedUser(): AuthUser | null {
+  try {
+    const u = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? "null") as AuthUser | null;
+    return u && typeof u.id === "string" && typeof u.name === "string" ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cacheUser(user: AuthUser | null): void {
+  try {
+    if (user) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(user));
+    else localStorage.removeItem(ACCOUNT_KEY);
+  } catch {
+    // ignore (private mode, storage full): the page simply checks first next time
+  }
+}
+
 export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);

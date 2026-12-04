@@ -1,3 +1,4 @@
+import { io as ioc } from "socket.io-client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthSessionAck, RoomStateView } from "@holdem/shared";
 import {
@@ -82,6 +83,57 @@ describe("RoomManager resilience", () => {
     const ack = await emitAck(actor.socket, "game:action", { type: "call" });
     expect(ack.ok).toBe(true);
     await waitForState(p2, () => p2.stateCount > before);
+  });
+
+  it("a returning page gets its seat back in the connection handshake, a round trip sooner", async () => {
+    const { connect, url } = await boot();
+    const { clients, acks } = await humanTable(connect, 2);
+    const [host, p2] = clients;
+    host.socket.disconnect();
+    await waitForState(p2, (s) => s.players.some((p) => !p.connected));
+
+    // The reloaded page sends its seat with the connection itself, before any event.
+    const back = ioc(url, {
+      transports: ["websocket"],
+      forceNew: true,
+      auth: { resume: { roomCode: acks[0].roomCode, sessionToken: acks[0].sessionToken } },
+    });
+    const states: RoomStateView[] = [];
+    back.on("room:state", (s: RoomStateView) => states.push(s));
+    try {
+      await new Promise<void>((r) => back.once("connect", () => r()));
+      for (let i = 0; i < 50 && states.length === 0; i++) await sleep(20);
+      expect(states[0]?.myPlayerId).toBe(acks[0].playerId);
+      await waitForState(p2, (s) => s.players.every((p) => p.connected));
+      // The room:reconnect the page still sends finds the seat taken back: ok, no second broadcast.
+      const seen = p2.stateCount;
+      const again = await emitAck<AuthSessionAck>(back, "room:reconnect", {
+        roomCode: acks[0].roomCode,
+        sessionToken: acks[0].sessionToken,
+      });
+      expect(again).toMatchObject({ ok: true, playerId: acks[0].playerId });
+      await sleep(100);
+      expect(p2.stateCount).toBe(seen);
+    } finally {
+      back.disconnect();
+    }
+
+    // A stale seat in the handshake is ignored; room:reconnect still says why.
+    const stale = ioc(url, {
+      transports: ["websocket"],
+      forceNew: true,
+      auth: { resume: { roomCode: acks[0].roomCode, sessionToken: "not-a-token" } },
+    });
+    try {
+      await new Promise<void>((r) => stale.once("connect", () => r()));
+      const res = await emitAck<AuthSessionAck>(stale, "room:reconnect", {
+        roomCode: acks[0].roomCode,
+        sessionToken: "not-a-token",
+      });
+      expect(res).toMatchObject({ ok: false, error: "重连凭证已失效" });
+    } finally {
+      stale.disconnect();
+    }
   });
 
   it("leaving mid-hand when it's not your turn acks ok and keeps chips in the pot (used to crash)", async () => {

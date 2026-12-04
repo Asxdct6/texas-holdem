@@ -179,6 +179,18 @@ export class RoomManager {
     // socket.data and push a fresh snapshot (state emitted while the socket was gone is lost).
     if (socket.recovered) {
       this.safely("recover", () => this.restoreRecoveredSocket(socket));
+    } else {
+      // A page coming back to its seat says so in the packet that opens the connection
+      // (handshake auth), so the table arrives one round trip sooner than after a separate
+      // room:reconnect. That request still follows and finds the seat already taken back.
+      const resume = (socket.handshake.auth as { resume?: ReconnectPayload } | undefined)?.resume;
+      if (resume) {
+        try {
+          this.reattach(socket, resume);
+        } catch {
+          // The room:reconnect right after reports why (room closed, session ended...).
+        }
+      }
     }
 
     this.handle<CreateRoomPayload>(socket, "room:create", (payload): AuthSessionAck => {
@@ -284,34 +296,7 @@ export class RoomManager {
       return { ok: true, roomCode, playerId, sessionToken };
     });
 
-    this.handle<ReconnectPayload>(socket, "room:reconnect", (payload): AuthSessionAck => {
-      const roomCode = (payload?.roomCode ?? "").trim().toUpperCase();
-      const token = payload?.sessionToken ?? "";
-      const ctx = this.rooms.get(roomCode);
-      if (!ctx) {
-        throw new Error("房间已关闭或不存在");
-      }
-      const playerId = ctx.sessions.get(token);
-      if (!playerId) {
-        throw new Error("重连凭证已失效");
-      }
-      const player = ctx.table.getPlayer(playerId);
-      if (!player || player.leaving) {
-        throw new Error("玩家已离开房间");
-      }
-      const account = identityOf(socket).user;
-      if (account && player.userId && player.userId !== account.id) {
-        throw new Error("这个座位属于另一个账号");
-      }
-      // A seat taken before accounts were turned on now belongs to whoever holds its token.
-      if (account && !player.userId) player.userId = account.id;
-
-      player.connected = true;
-      ctx.lastActivityAt = Date.now();
-      this.bindSocketToPlayer(socket, ctx, playerId);
-      this.broadcastRoom(ctx);
-      return { ok: true, roomCode, playerId, sessionToken: token };
-    });
+    this.handle<ReconnectPayload>(socket, "room:reconnect", (payload) => this.reattach(socket, payload));
 
     this.handle<unknown>(socket, "room:leave", (): BasicAck => {
       const meta = this.socketMeta.get(socket.id);
@@ -595,6 +580,41 @@ export class RoomManager {
         }
       });
     });
+  }
+
+  /** Puts a returning page back on its seat (room:reconnect, or the handshake's resume). */
+  private reattach(socket: Socket, payload: ReconnectPayload | undefined): AuthSessionAck {
+    const roomCode = (payload?.roomCode ?? "").trim().toUpperCase();
+    const token = payload?.sessionToken ?? "";
+    const ctx = this.rooms.get(roomCode);
+    if (!ctx) {
+      throw new Error("房间已关闭或不存在");
+    }
+    const playerId = ctx.sessions.get(token);
+    if (!playerId) {
+      throw new Error("重连凭证已失效");
+    }
+    const player = ctx.table.getPlayer(playerId);
+    if (!player || player.leaving) {
+      throw new Error("玩家已离开房间");
+    }
+    const account = identityOf(socket).user;
+    if (account && player.userId && player.userId !== account.id) {
+      throw new Error("这个座位属于另一个账号");
+    }
+    // A seat taken before accounts were turned on now belongs to whoever holds its token.
+    if (account && !player.userId) player.userId = account.id;
+    // Already back on it through this connection (handshake resume, recovery): nothing to redo.
+    const bound = this.socketMeta.get(socket.id);
+    if (bound?.roomCode === roomCode && bound.playerId === playerId && player.connected) {
+      return { ok: true, roomCode, playerId, sessionToken: token };
+    }
+
+    player.connected = true;
+    ctx.lastActivityAt = Date.now();
+    this.bindSocketToPlayer(socket, ctx, playerId);
+    this.broadcastRoom(ctx);
+    return { ok: true, roomCode, playerId, sessionToken: token };
   }
 
   private restoreRecoveredSocket(socket: Socket): void {
