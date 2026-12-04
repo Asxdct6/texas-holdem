@@ -68,7 +68,7 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
     const root = new X509Certificate(ca);
     const rootDays = (Date.parse(root.validTo) - Date.parse(root.validFrom)) / 86_400_000;
     expect(rootDays).toBe(730);
-    expect(root.subject).toMatch(/CN=Holdem Friends Root CA \(until \d{4}-\d{2}\)/);
+    expect(root.subject).toMatch(/CN=Clown Major Root CA \(until \d{4}-\d{2}\)/);
     expect(readFileSync(path.join(caDir, "ca.key"), "utf8")).toMatch(/^-----BEGIN ENCRYPTED PRIVATE KEY-----/);
 
     const leaf = new X509Certificate(readFileSync(path.join(caDir, "server", "server.crt")));
@@ -163,16 +163,16 @@ describe.skipIf(!hasOpenssl)("HTTPS with the private root on the same port", () 
     }
     expect((await request(`${plain}/api/health`)).json.ok).toBe(true); // the deploy check
 
-    const profile = await request(`${plain}/ca/holdem-root.mobileconfig`);
+    const profile = await request(`${plain}/ca/clown-major-root.mobileconfig`);
     expect(profile.headers["content-type"]).toMatch(/application\/x-apple-aspen-config/);
     const der = new X509Certificate(ca).raw.toString("base64");
     expect(profile.text.replace(/\s/g, "")).toContain(der);
     expect(profile.text).toContain("com.apple.security.root");
     // Named with the expiry, so an old root is easy to spot among installed profiles.
     const until = /until (\d{4}-\d{2})/.exec(new X509Certificate(ca).subject)![1];
-    expect(profile.text).toContain(`好友德州 · 根证书（到 ${until}）`);
-    expect(page.text).toContain(`「Holdem Friends Root CA (until ${until})」`);
-    const crt = await request(`${plain}/ca/holdem-root.crt`);
+    expect(profile.text).toContain(`Clown Major · 根证书（到 ${until}）`);
+    expect(page.text).toContain(`「Clown Major Root CA (until ${until})」`);
+    const crt = await request(`${plain}/ca/clown-major-root.crt`);
     expect(crt.text).toBe(ca.toString("utf8"));
     // The same guide over HTTPS, for setting up the next device.
     expect((await request(`${srv.base}/ca/`, { ca })).text).toContain(new X509Certificate(ca).fingerprint256);

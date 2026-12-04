@@ -180,18 +180,18 @@ function sendInstallPage(res: express.Response, tls: TlsMaterial | null): void {
 function installCertificatePages(target: express.Express, tls: TlsMaterial | null): void {
   if (!tls) return;
   target.get(["/ca", "/ca/"], (_req, res) => sendInstallPage(res, tls));
-  target.get("/ca/holdem-root.mobileconfig", (_req, res) => {
+  target.get("/ca/clown-major-root.mobileconfig", (_req, res) => {
     if (!tls.ca) return void res.status(404).end();
     res
       .type("application/x-apple-aspen-config")
       .set("Cache-Control", "no-store")
       .send(renderMobileconfig(tls.ca));
   });
-  target.get("/ca/holdem-root.crt", (_req, res) => {
+  target.get("/ca/clown-major-root.crt", (_req, res) => {
     if (!tls.ca) return void res.status(404).end();
     res
       .type("application/x-x509-ca-cert")
-      .set("Content-Disposition", 'attachment; filename="holdem-root.crt"')
+      .set("Content-Disposition", 'attachment; filename="clown-major-root.crt"')
       .set("Cache-Control", "no-store")
       .send(tls.ca.pem);
   });

@@ -24,7 +24,7 @@ export interface TlsMaterial {
     der: Buffer;
     /** SHA-256 fingerprint as shown by iOS / openssl ("AB:CD:..."). */
     fingerprint256: string;
-    /** Its common name, as devices list it ("Holdem Friends Root CA (until 2028-12)"). */
+    /** Its common name, as devices list it ("Clown Major Root CA (until 2028-12)"). */
     name: string;
   };
   /** Certificates whose key is no longer recommended (e.g. "服务器证书：P-256"), to warn about. */
@@ -67,7 +67,7 @@ function weakKeyName(cert: X509Certificate): string | null {
 }
 
 function commonName(cert: X509Certificate): string {
-  return /^CN=(.*)$/m.exec(cert.subject)?.[1] ?? "Holdem Friends Root CA";
+  return /^CN=(.*)$/m.exec(cert.subject)?.[1] ?? "Clown Major Root CA";
 }
 
 export function loadTls(dir: string): TlsMaterial | null {
@@ -144,7 +144,7 @@ export function renderMobileconfig(ca: NonNullable<TlsMaterial["ca"]>): string {
   const b64 = ca.der.toString("base64").replace(/.{1,64}/g, "\t\t\t$&\n");
   // iOS lists profiles by this name: with the expiry in it, an old root is easy to spot and delete.
   const until = /until ([0-9-]+)/.exec(ca.name)?.[1];
-  const profileName = until ? `好友德州 · 根证书（到 ${until}）` : "好友德州 · 根证书";
+  const profileName = until ? `Clown Major · 根证书（到 ${until}）` : "Clown Major · 根证书";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -153,16 +153,16 @@ export function renderMobileconfig(ca: NonNullable<TlsMaterial["ca"]>): string {
 	<array>
 		<dict>
 			<key>PayloadCertificateFileName</key>
-			<string>holdem-root.cer</string>
+			<string>clown-major-root.cer</string>
 			<key>PayloadContent</key>
 			<data>
 ${b64}			</data>
 			<key>PayloadDescription</key>
-			<string>好友德州扑克的根证书</string>
+			<string>Clown Major 的根证书</string>
 			<key>PayloadDisplayName</key>
 			<string>${xmlEscape(ca.name)}</string>
 			<key>PayloadIdentifier</key>
-			<string>holdem.friends.root.${id.slice(0, 16)}.cert</string>
+			<string>clownmajor.root.${id.slice(0, 16)}.cert</string>
 			<key>PayloadType</key>
 			<string>com.apple.security.root</string>
 			<key>PayloadUUID</key>
@@ -172,11 +172,11 @@ ${b64}			</data>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>让这台设备认出好友德州扑克的服务器并加密连接。这个证书只对本站地址有效。</string>
+	<string>让这台设备认出 Clown Major 的服务器并加密连接。这个证书只对本站地址有效。</string>
 	<key>PayloadDisplayName</key>
 	<string>${profileName}</string>
 	<key>PayloadIdentifier</key>
-	<string>holdem.friends.root.${id.slice(0, 16)}</string>
+	<string>clownmajor.root.${id.slice(0, 16)}</string>
 	<key>PayloadRemovalDisallowed</key>
 	<false/>
 	<key>PayloadType</key>
