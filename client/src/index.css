@@ -8,6 +8,8 @@
 }
 /* Landscape phones: very little height. */
 @custom-variant short (@media (orientation: landscape) and (max-height: 600px));
+/* Portrait phones in a browser (its toolbars take 100-200px): less height than the full table wants. */
+@custom-variant tight (@media (orientation: portrait) and (max-height: 760px));
 
 /* A disabled button stays silent: its haptic overlay (see Haptic.tsx) lets taps through. */
 :disabled > [data-haptic] {

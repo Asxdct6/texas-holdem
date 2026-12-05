@@ -175,6 +175,14 @@ const PANEL_FLOAT_POS_KEY = "holdem_panel_float_pos_v1";
 
 type PanelMode = "float" | "bottom" | "right";
 
+/** Screens the action panel docks beside the table by default: wide ones and landscape phones. */
+const DOCK_QUERY =
+  "(min-width: 1024px), (orientation: landscape) and (min-width: 768px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px)";
+/** Narrower than this, the panel always sits under the table (no room beside it, nor to float). */
+const WIDE_QUERY = "(min-width: 640px)";
+/** Computers (a mouse or trackpad): the panel floats by default, covering a corner of the felt. */
+const DESKTOP_QUERY = "(hover: hover) and (pointer: fine)";
+
 /**
  * Quick sizes. Pot fractions use standard pot-sized-raise maths. "N倍" raises to N times the
  * bet being faced: preflop that is N big blinds (an open), after an open it is the usual 3-bet
@@ -266,7 +274,12 @@ function betSpot(
 }
 
 /** Empty board slot, same box as a card of that size. */
-const BOARD_SLOT = { sm: "w-12 h-17 sm:w-14 sm:h-20", md: "w-15 h-22 sm:w-20 sm:h-28" } as const;
+// The exact size of the card that lands in each (PlayingCard's sm/md), so the board row keeps its
+// height from the first card to the river.
+const BOARD_SLOT = {
+  sm: "w-12 h-17 sm:w-14 sm:h-20 short:w-12 short:h-17",
+  md: "w-15 h-22 sm:w-20 sm:h-28 short:w-12 short:h-17",
+} as const;
 
 function overlapArea(a: Rect, b: Rect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
@@ -384,17 +397,24 @@ export function PokerTableView({
   const [showReplays, setShowReplays] = useState(false);
   const [demosList, setDemosList] = useState<HandDemoSummary[]>([]);
   const [demosLoading, setDemosLoading] = useState(false);
-  const [panelMode, setPanelMode] = useState<PanelMode>(() => {
+  // null until the player picks one: the default then follows the screen (see effectiveMode).
+  const [panelMode, setPanelMode] = useState<PanelMode | null>(() => {
     try {
       const v = localStorage.getItem(PANEL_MODE_KEY);
       if (v === "float" || v === "bottom" || v === "right") return v;
     } catch {
       /* ignore */
     }
-    return "float";
+    return null;
   });
   const [canFloat, setCanFloat] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia("(min-width: 640px)").matches : true,
+    typeof window !== "undefined" ? window.matchMedia(WIDE_QUERY).matches : true,
+  );
+  const [dockByDefault, setDockByDefault] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(DOCK_QUERY).matches : true,
+  );
+  const [floatByDefault, setFloatByDefault] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(DESKTOP_QUERY).matches : true,
   );
   const [floatOffset, setFloatOffset] = useState<{ x: number; y: number }>(() => {
     try {
@@ -659,12 +679,17 @@ export function PokerTableView({
   };
 
   const narrowTable = (geom?.width ?? window.innerWidth) < 560;
+  // Below this the pot row's pills drop their long words (the street's English name, the pause
+  // toggle's label), so the row never wraps onto a second line when the street or the pot changes.
+  const compactPills = (geom?.width ?? window.innerWidth) < 760;
   const boardSize = narrowTable ? "sm" : "md";
   const handInProgress =
     state.street === "preflop" ||
     state.street === "flop" ||
     state.street === "turn" ||
     state.street === "river";
+  const seatHalfHeight = (seatIndex: number) =>
+    Math.ceil((geom?.seats[seatIndex]?.height ?? 116) / 2) + 2;
   const seatHalfWidth = (seatIndex: number) =>
     Math.ceil((geom?.seats[seatIndex]?.width ?? 120) / 2) + 4;
 
@@ -914,14 +939,26 @@ export function PokerTableView({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(min-width: 640px)");
-    const update = () => setCanFloat(mq.matches);
+    const queries = [WIDE_QUERY, DOCK_QUERY, DESKTOP_QUERY].map((q) => window.matchMedia(q));
+    const [wide, dock, desktop] = queries;
+    const update = () => {
+      setCanFloat(wide.matches);
+      setDockByDefault(dock.matches);
+      setFloatByDefault(desktop.matches);
+    };
     update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
+    for (const q of queries) q.addEventListener("change", update);
+    return () => {
+      for (const q of queries) q.removeEventListener("change", update);
+    };
   }, []);
 
-  const effectiveMode: PanelMode = canFloat ? panelMode : "bottom";
+  // Default: floating on computers (it covers a corner of the felt, which a big screen can spare);
+  // on phones and tablets, beside the table where there is room, else under it: floating there
+  // would sit on your own seat.
+  const effectiveMode: PanelMode = !canFloat
+    ? "bottom"
+    : (panelMode ?? (floatByDefault ? "float" : dockByDefault ? "right" : "bottom"));
 
   // Keep the floating panel inside the visible table area after viewport resizes.
   useEffect(() => {
@@ -1090,7 +1127,7 @@ export function PokerTableView({
           type="button"
           onClick={() => selectPanelMode(item.key)}
           className={`rounded-md px-1.5 py-0.5 font-medium transition ${
-            panelMode === item.key
+            effectiveMode === item.key
               ? "bg-emerald-600 text-white shadow"
               : "text-slate-400 hover:text-slate-200"
           }`}
@@ -1101,342 +1138,374 @@ export function PokerTableView({
     </div>
   ) : null;
 
+  const isFloat = effectiveMode === "float";
+  const isRight = effectiveMode === "right";
+
+  // Primary action buttons: one 48px row (two in the side column), the same size even when empty.
+  const actionButtonsEl = (
+    <div
+      className={`grid shrink-0 gap-2 sm:gap-2.5 ${
+        isRight
+          ? "h-[104px] grid-cols-2 content-end"
+          : "h-12 grid-cols-[1fr_1.15fr_1.45fr]"
+      }`}
+    >
+      {isMyTurn && avail ? (
+        <>
+          <button
+            type="button"
+            disabled={actionsLocked}
+            onClick={() => handleActionClick("fold")}
+            className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl border border-slate-700 bg-slate-800 px-2 text-xs sm:text-sm font-bold text-rose-300 hover:bg-rose-950/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50${pendingRing("fold")}`}
+          >
+            {pending?.type === "fold"
+              ? "弃牌…"
+              : `弃牌${remainSec !== null ? ` (${remainSec}s)` : ""}`}
+            <Kbd k="F" />
+            <Haptic />
+          </button>
+          {avail.canCheck ? (
+            <button
+              type="button"
+              disabled={actionsLocked}
+              onClick={() => handleActionClick("check")}
+              className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-sky-600 px-2 text-sm font-bold text-white hover:bg-sky-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base${pendingRing("check")}`}
+            >
+              {pending?.type === "check" ? "过牌…" : "过牌"}
+              <Kbd k="C" />
+              <Haptic />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={actionsLocked}
+              onClick={() => handleActionClick("call")}
+              className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-emerald-600 px-2 text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base${pendingRing("call")}`}
+            >
+              {avail.isAllInCall
+                ? `跟注 All-in (${avail.callAmount})`
+                : `跟注 ${avail.callAmount}`}
+              {pending?.type === "call" ? "…" : ""}
+              <Kbd k="C" />
+              <Haptic />
+            </button>
+          )}
+          {avail.canBet || avail.canRaise ? (
+            <button
+              type="button"
+              disabled={actionsLocked}
+              onClick={() => handleActionClick(avail.canBet ? "bet" : "raise", raiseTo)}
+              className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-amber-500 px-2 text-sm font-extrabold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base ${
+                isRight ? "col-span-2" : ""
+              }${pendingRing("bet", "raise")}`}
+            >
+              {pending && (pending.type === "bet" || pending.type === "raise")
+                ? `${pending.label}…`
+                : raiseTo >= avail.maxBetOrRaiseTo
+                  ? `All-in ${avail.maxBetOrRaiseTo}`
+                  : avail.canBet
+                    ? `下注 ${raiseTo}`
+                    : `加注至 ${raiseTo}`}
+              <Kbd k="R" />
+              <Haptic />
+            </button>
+          ) : (
+            <div
+              className={`flex h-12 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 text-sm text-slate-500 ${
+                isRight ? "col-span-2" : ""
+              }`}
+            >
+              不可加注
+            </div>
+          )}
+        </>
+      ) : isHost && canModifyBetweenHands ? (
+        <button
+          type="button"
+          disabled={
+            state.players.filter(
+              (p) => p.chips > 0 && p.status !== "sitting_out" && !p.leaving,
+            ).length < 2
+          }
+          onClick={() => onStartGame(state.handNumber)}
+          className={`relative h-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base ${
+            isRight ? "col-span-2" : "col-span-3"
+          }`}
+        >
+          <Play className="h-4 w-4 fill-current" />
+          {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
+          <Haptic />
+        </button>
+      ) : canPreAct || preActionExecuting ? (
+        (
+          [
+            { kind: "check_fold" },
+            myToCall === 0 ? { kind: "check" } : { kind: "call", amount: myToCall },
+            { kind: "call_any" },
+          ] as PreAction[]
+        ).map((pre) => {
+          const selected = isSamePreAction(
+            preActionExecuting ? (state.myPreAction ?? null) : shownPreAction,
+            pre,
+          );
+          return (
+            <button
+              key={pre.kind}
+              type="button"
+              disabled={!socketConnected || preActionExecuting}
+              onClick={() => togglePreAction(pre)}
+              title="预选操作：轮到你时由服务器立即执行，省去一次网络往返"
+              className={`relative flex h-12 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-semibold transition disabled:opacity-50 sm:gap-2 sm:text-sm ${
+                isRight && pre.kind === "call_any" ? "col-span-2" : ""
+              } ${
+                selected
+                  ? "border-sky-400 bg-sky-600/35 text-sky-100"
+                  : "border-slate-700 bg-slate-800/70 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <span
+                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                  selected ? "border-sky-300 bg-sky-400 text-slate-950" : "border-slate-500"
+                }`}
+              >
+                {selected && <Check className="h-3 w-3" />}
+              </span>
+              {PRE_ACTION_LABELS[pre.kind]}
+              {pre.kind === "call" ? ` ${pre.amount}` : ""}
+              {selected && preActionExecuting ? " · 执行中…" : ""}
+              <Haptic />
+            </button>
+          );
+        })
+      ) : null}
+    </div>
+  );
+
+  // Sizing: presets + slider. Under the table and floating it is one row of presets and the slider,
+  // 92px in all, the exact height of the slot it shares with the status (see actionPanelEl).
+  const sizingEl =
+    showSizing && avail ? (
+      <div
+        className={`flex shrink-0 flex-col gap-2 ${isRight ? "mt-auto" : "h-[92px]"} ${
+          actionsLocked ? "pointer-events-none opacity-50" : ""
+        }`}
+      >
+        <div
+          className={
+            isRight
+              ? "grid grid-cols-4 gap-1.5"
+              : `grid h-11 ${presets.length > 6 ? "grid-cols-8 gap-1" : "grid-cols-6 gap-1.5"} sm:gap-1.5`
+          }
+        >
+          {presets.map((preset, idx) => {
+            const amount = presetAmount(preset);
+            const isAllIn = preset.kind === "allin";
+            const isTimes = preset.kind === "times";
+            const selected = presetPick === preset.label && amount === raiseTo;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setRaiseAmount(amount);
+                  setPresetPick(preset.label);
+                }}
+                aria-pressed={selected}
+                aria-label={`${preset.label} ${amount}`}
+                title={
+                  isTimes
+                    ? `加注至 ${amount}（当前注 ${state.currentHighestBet} 的 ${preset.times} 倍）`
+                    : `${avail.canBet ? "下注" : "加注至"} ${amount}`
+                }
+                className={`relative flex ${isRight ? "h-10" : "h-full"} min-w-0 flex-col items-center justify-center rounded-xl border px-0.5 leading-tight transition sm:px-1 ${
+                  selected
+                    ? "border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.35)]"
+                    : isAllIn
+                      ? "border-rose-500/45 bg-rose-600/25 text-rose-200 hover:bg-rose-600/40"
+                      : isTimes
+                        ? "border-sky-500/35 bg-sky-900/45 text-sky-100 hover:bg-sky-800/60"
+                        : "border-transparent bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                <span className="pointer-events-none absolute right-1 top-0.5 hidden font-mono text-[9px] text-slate-500 pointer-fine:inline">
+                  {idx + 1}
+                </span>
+                <span className="text-[11px] font-bold sm:text-sm">{preset.label}</span>
+                <span
+                  className={`font-mono text-[10px] sm:text-xs ${
+                    selected ? "text-amber-300" : "text-slate-400"
+                  }`}
+                >
+                  {amount}
+                </span>
+                <Haptic />
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex h-10 shrink-0 items-center gap-2">
+          <input
+            type="range"
+            min={0}
+            max={grid.last}
+            step={1}
+            value={grid.indexOf(raiseTo)}
+            onChange={(e) => {
+              setRaiseAmount(grid.at(Number(e.target.value)));
+              setPresetPick(null);
+            }}
+            aria-label="下注金额"
+            aria-valuetext={String(raiseTo)}
+            className="h-3 min-w-0 flex-1 cursor-pointer accent-amber-400"
+          />
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => stepRaise(-1)}
+              disabled={raiseTo <= avail.minBetOrRaiseTo}
+              aria-label={`减少 ${chipUnit}`}
+              title={`减少 ${chipUnit}`}
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+            >
+              <Minus className="h-4 w-4" />
+              <Haptic />
+            </button>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={avail.minBetOrRaiseTo}
+              max={avail.maxBetOrRaiseTo}
+              value={raiseAmount}
+              onChange={(e) => {
+                const v = Math.floor(Number(e.target.value));
+                setRaiseAmount(Number.isNaN(v) ? avail.minBetOrRaiseTo : v);
+                setPresetPick(null);
+              }}
+              onBlur={() => setRaiseAmount(raiseTo)}
+              aria-label="下注金额（可直接输入）"
+              className="w-20 sm:w-24 rounded-xl border border-slate-700 bg-slate-800 px-2 py-1.5 text-center font-mono text-sm font-bold text-amber-300"
+            />
+            <button
+              type="button"
+              onClick={() => stepRaise(1)}
+              disabled={raiseTo >= avail.maxBetOrRaiseTo}
+              aria-label={`增加 ${chipUnit}`}
+              title={`增加 ${chipUnit}`}
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+            >
+              <Plus className="h-4 w-4" />
+              <Haptic />
+            </button>
+          </div>
+          {!isRight && !isFloat && modeSwitcher}
+        </div>
+      </div>
+    ) : null;
+
+  const statusEl = (
+    <span
+      className={`min-w-0 truncate text-xs sm:text-sm ${
+        isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
+      }`}
+    >
+      {statusText}
+    </span>
+  );
+
+  // Nothing the panel does may move the table. Under the table, a panel that grows when it is your
+  // turn squeezes the table and the whole picture jumps. So:
+  // - under the table: fixed 172px (as before the layout switch). Sizing and the status share one
+  //   92px slot (the status reads in its middle when there is nothing to size), the buttons one
+  //   48px row;
+  // - floating: over the table, so its size moves nothing. Small while you wait (status bar and
+  //   the buttons' row), the sizing opens above the buttons on your turn; the buttons stay put;
+  // - beside the table: a full-height column, buttons pinned to its foot in a fixed 104px block.
   const actionPanelEl = (
     <footer
       ref={panelRef}
-      style={
-        effectiveMode === "float"
-          ? { transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)` }
-          : undefined
-      }
+      style={isFloat ? { transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)` } : undefined}
       className={
-        effectiveMode === "float"
-          ? "pointer-events-auto absolute bottom-3 right-3 z-30 w-[min(400px,calc(100%-24px))] max-h-[calc(100%-16px)] overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
-          : effectiveMode === "right"
-            ? "col-start-2 row-start-2 flex w-72 xl:w-80 flex-col overflow-y-auto border-l border-slate-800/80 bg-slate-900/95 px-3.5 py-3.5"
-            : "col-start-1 row-start-3 border-t border-slate-800/80 bg-slate-900/95 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+        isFloat
+          ? "pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] w-[min(400px,calc(100%-24px))] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
+          : isRight
+            ? "col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-y-auto border-l border-slate-800/80 bg-slate-900/95 px-3.5 py-3.5"
+            : "col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col border-t border-slate-800/80 bg-slate-900/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
       }
     >
-      <div
-        className={`flex flex-col gap-2 ${
-          effectiveMode === "bottom"
-            ? "mx-auto w-full max-w-3xl"
-            : effectiveMode === "right"
-              ? "h-full gap-2.5"
-              : "w-full"
-        }`}
-      >
-        {/* Top bar inside action panel: drag handle in float mode + status + layout switcher */}
-        <div
-          onPointerDown={handlePanelDragStart}
-          title={effectiveMode === "float" ? "按住可拖动操作面板位置" : undefined}
-          className={`flex items-center justify-between gap-2 ${
-            effectiveMode === "float"
-              ? "cursor-grab active:cursor-grabbing touch-none rounded-xl bg-slate-800/60 px-2.5 py-1.5"
-              : effectiveMode === "right"
-                ? "flex-col items-stretch gap-2"
-                : "min-h-6"
-          }`}
-        >
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <div
-              className={`flex min-w-0 items-center gap-1.5 text-xs sm:text-sm ${
-                isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
-              } ${effectiveMode === "right" ? "rounded-xl bg-slate-800/50 px-3 py-2" : ""}`}
-            >
-              {effectiveMode === "float" && (
-                <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" />
-              )}
-              <span className="truncate">{statusText}</span>
+      {isRight ? (
+        <>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center rounded-xl bg-slate-800/50 px-3 py-2">
+              {statusEl}
             </div>
-            {effectiveMode === "right" && modeSwitcher}
+            {modeSwitcher}
           </div>
-
-          {effectiveMode !== "right" && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              {effectiveMode === "float" && (floatOffset.x !== 0 || floatOffset.y !== 0) && (
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={resetFloatPosition}
-                  title="恢复默认右下角位置"
-                  className="rounded-lg border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white"
-                >
-                  归位
-                </button>
-              )}
-              {modeSwitcher}
+          {/* Landscape phones: the result goes here instead of under the board */}
+          {state.street === "showdown" && state.showdownResults && (
+            <div className="hidden space-y-0.5 rounded-xl bg-slate-800/40 px-3 py-2 text-xs leading-relaxed text-emerald-100 short:block">
+              {resultLines}
             </div>
           )}
-        </div>
-
-        {/* Landscape showdown summary inside right dock */}
-        {effectiveMode === "right" && state.street === "showdown" && state.showdownResults && (
-          <div className="hidden space-y-0.5 rounded-xl bg-slate-800/40 px-3 py-2 text-xs leading-relaxed text-emerald-100 short:block">
-            {resultLines}
-          </div>
-        )}
-
-        {showSizing && avail && (
-          <div
-            className={`flex shrink-0 flex-col gap-2 ${
-              effectiveMode === "right" ? "mt-auto" : ""
-            } ${actionsLocked ? "pointer-events-none opacity-50" : ""}`}
-          >
+          <div className="flex-1" />
+          {sizingEl}
+        </>
+      ) : (
+        <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-2">
+          {/* Floating: the drag handle, with the layout switcher (and the status while sizing). */}
+          {isFloat && (
             <div
-              className={`grid gap-1.5 ${
-                effectiveMode === "bottom"
-                  ? "grid-cols-4 sm:grid-cols-8 sm:gap-2"
-                  : "grid-cols-4"
-              }`}
+              onPointerDown={handlePanelDragStart}
+              title="按住可拖动操作面板位置"
+              className="flex h-9 shrink-0 cursor-grab touch-none items-center justify-between gap-2 rounded-xl bg-slate-800/60 px-2.5 active:cursor-grabbing"
             >
-              {presets.map((preset, idx) => {
-                const amount = presetAmount(preset);
-                const isAllIn = preset.kind === "allin";
-                const isTimes = preset.kind === "times";
-                const selected = presetPick === preset.label && amount === raiseTo;
-                return (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" />
+                {statusEl}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {(floatOffset.x !== 0 || floatOffset.y !== 0) && (
                   <button
-                    key={preset.label}
                     type="button"
-                    onClick={() => {
-                      setRaiseAmount(amount);
-                      setPresetPick(preset.label);
-                    }}
-                    aria-pressed={selected}
-                    aria-label={`${preset.label} ${amount}`}
-                    title={
-                      isTimes
-                        ? `加注至 ${amount}（当前注 ${state.currentHighestBet} 的 ${preset.times} 倍）`
-                        : `${avail.canBet ? "下注" : "加注至"} ${amount}`
-                    }
-                    className={`relative flex h-9 sm:h-10 min-w-0 flex-col items-center justify-center rounded-xl border px-1 leading-tight transition ${
-                      selected
-                        ? "border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.35)]"
-                        : isAllIn
-                          ? "border-rose-500/45 bg-rose-600/25 text-rose-200 hover:bg-rose-600/40"
-                          : isTimes
-                            ? "border-sky-500/35 bg-sky-900/45 text-sky-100 hover:bg-sky-800/60"
-                            : "border-transparent bg-slate-800 text-slate-200 hover:bg-slate-700"
-                    }`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={resetFloatPosition}
+                    title="恢复默认右下角位置"
+                    className="rounded-lg border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white"
                   >
-                    <span className="pointer-events-none absolute right-1 top-0.5 hidden font-mono text-[9px] text-slate-500 pointer-fine:inline">
-                      {idx + 1}
-                    </span>
-                    <span className="text-xs font-bold sm:text-sm">{preset.label}</span>
-                    <span
-                      className={`font-mono text-[10px] sm:text-xs ${
-                        selected ? "text-amber-300" : "text-slate-400"
-                      }`}
-                    >
-                      {amount}
-                    </span>
-                    <Haptic />
+                    归位
                   </button>
-                );
-              })}
-            </div>
-
-            <div className="flex h-10 shrink-0 items-center gap-2">
-              <input
-                type="range"
-                min={0}
-                max={grid.last}
-                step={1}
-                value={grid.indexOf(raiseTo)}
-                onChange={(e) => {
-                  setRaiseAmount(grid.at(Number(e.target.value)));
-                  setPresetPick(null);
-                }}
-                aria-label="下注金额"
-                aria-valuetext={String(raiseTo)}
-                className="h-3 min-w-0 flex-1 cursor-pointer accent-amber-400"
-              />
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => stepRaise(-1)}
-                  disabled={raiseTo <= avail.minBetOrRaiseTo}
-                  aria-label={`减少 ${chipUnit}`}
-                  title={`减少 ${chipUnit}`}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
-                >
-                  <Minus className="h-4 w-4" />
-                  <Haptic />
-                </button>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={avail.minBetOrRaiseTo}
-                  max={avail.maxBetOrRaiseTo}
-                  value={raiseAmount}
-                  onChange={(e) => {
-                    const v = Math.floor(Number(e.target.value));
-                    setRaiseAmount(Number.isNaN(v) ? avail.minBetOrRaiseTo : v);
-                    setPresetPick(null);
-                  }}
-                  onBlur={() => setRaiseAmount(raiseTo)}
-                  aria-label="下注金额（可直接输入）"
-                  className="w-20 sm:w-24 rounded-xl border border-slate-700 bg-slate-800 px-2 py-1.5 text-center font-mono text-sm font-bold text-amber-300"
-                />
-                <button
-                  type="button"
-                  onClick={() => stepRaise(1)}
-                  disabled={raiseTo >= avail.maxBetOrRaiseTo}
-                  aria-label={`增加 ${chipUnit}`}
-                  title={`增加 ${chipUnit}`}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35"
-                >
-                  <Plus className="h-4 w-4" />
-                  <Haptic />
-                </button>
+                )}
+                {modeSwitcher}
               </div>
             </div>
-          </div>
-        )}
-        {!showSizing && effectiveMode === "right" && <div className="flex-1" />}
-
-        {/* Primary Action Buttons */}
-        <div
-          className={`grid shrink-0 gap-2 sm:gap-2.5 ${
-            effectiveMode === "right"
-              ? "grid-cols-2"
-              : "grid-cols-[1fr_1.15fr_1.45fr]"
-          }`}
-        >
-          {isMyTurn && avail ? (
-            <>
-              <button
-                type="button"
-                disabled={actionsLocked}
-                onClick={() => handleActionClick("fold")}
-                className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl border border-slate-700 bg-slate-800 px-2 text-xs sm:text-sm font-bold text-rose-300 hover:bg-rose-950/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50${pendingRing("fold")}`}
-              >
-                {pending?.type === "fold"
-                  ? "弃牌…"
-                  : `弃牌${remainSec !== null ? ` (${remainSec}s)` : ""}`}
-                <Kbd k="F" />
-                <Haptic />
-              </button>
-              {avail.canCheck ? (
-                <button
-                  type="button"
-                  disabled={actionsLocked}
-                  onClick={() => handleActionClick("check")}
-                  className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-sky-600 px-2 text-sm font-bold text-white hover:bg-sky-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base${pendingRing("check")}`}
-                >
-                  {pending?.type === "check" ? "过牌…" : "过牌"}
-                  <Kbd k="C" />
-                  <Haptic />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={actionsLocked}
-                  onClick={() => handleActionClick("call")}
-                  className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-emerald-600 px-2 text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base${pendingRing("call")}`}
-                >
-                  {avail.isAllInCall
-                    ? `跟注 All-in (${avail.callAmount})`
-                    : `跟注 ${avail.callAmount}`}
-                  {pending?.type === "call" ? "…" : ""}
-                  <Kbd k="C" />
-                  <Haptic />
-                </button>
-              )}
-              {avail.canBet || avail.canRaise ? (
-                <button
-                  type="button"
-                  disabled={actionsLocked}
-                  onClick={() => handleActionClick(avail.canBet ? "bet" : "raise", raiseTo)}
-                  className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-amber-500 px-2 text-sm font-extrabold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base ${
-                    effectiveMode === "right" ? "col-span-2" : ""
-                  }${pendingRing("bet", "raise")}`}
-                >
-                  {pending && (pending.type === "bet" || pending.type === "raise")
-                    ? `${pending.label}…`
-                    : raiseTo >= avail.maxBetOrRaiseTo
-                      ? `All-in ${avail.maxBetOrRaiseTo}`
-                      : avail.canBet
-                        ? `下注 ${raiseTo}`
-                        : `加注至 ${raiseTo}`}
-                  <Kbd k="R" />
-                  <Haptic />
-                </button>
-              ) : (
-                <div
-                  className={`flex h-12 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 text-sm text-slate-500 ${
-                    effectiveMode === "right" ? "col-span-2" : ""
-                  }`}
-                >
-                  不可加注
-                </div>
-              )}
-            </>
-          ) : isHost && canModifyBetweenHands ? (
-            <button
-              type="button"
-              disabled={
-                state.players.filter(
-                  (p) => p.chips > 0 && p.status !== "sitting_out" && !p.leaving,
-                ).length < 2
-              }
-              onClick={() => onStartGame(state.handNumber)}
-              className={`relative h-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base ${
-                effectiveMode === "right" ? "col-span-2" : "col-span-3"
-              }`}
-            >
-              <Play className="h-4 w-4 fill-current" />
-              {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
-              <Haptic />
-            </button>
-          ) : canPreAct || preActionExecuting ? (
-            (
-              [
-                { kind: "check_fold" },
-                myToCall === 0 ? { kind: "check" } : { kind: "call", amount: myToCall },
-                { kind: "call_any" },
-              ] as PreAction[]
-            ).map((pre) => {
-              const selected = isSamePreAction(
-                preActionExecuting ? (state.myPreAction ?? null) : shownPreAction,
-                pre,
-              );
-              return (
-                <button
-                  key={pre.kind}
-                  type="button"
-                  disabled={!socketConnected || preActionExecuting}
-                  onClick={() => togglePreAction(pre)}
-                  title="预选操作：轮到你时由服务器立即执行，省去一次网络往返"
-                  className={`relative flex h-11 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-semibold transition disabled:opacity-50 sm:gap-2 sm:text-sm ${
-                    effectiveMode === "right" && pre.kind === "call_any" ? "col-span-2" : ""
-                  } ${
-                    selected
-                      ? "border-sky-400 bg-sky-600/35 text-sky-100"
-                      : "border-slate-700 bg-slate-800/70 text-slate-300 hover:bg-slate-700"
-                  }`}
-                >
-                  <span
-                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                      selected ? "border-sky-300 bg-sky-400 text-slate-950" : "border-slate-500"
-                    }`}
+          )}
+          {/* The slot: sizing, or else the status in its middle. Fills what the fixed height leaves.
+              Under the table the layout switcher sits in its bottom-right corner either way: at the
+              end of the slider row, or on its own in the same place. */}
+          {(!isFloat || sizingEl) && (
+            <div className="relative flex min-h-0 flex-1 flex-col justify-end">
+              {sizingEl ?? (
+                <>
+                  <div
+                    className={`flex h-full items-center justify-center px-2 text-center text-sm ${
+                      isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
+                    } ${!isFloat && modeSwitcher ? "sm:px-32" : ""}`}
                   >
-                    {selected && <Check className="h-3 w-3" />}
-                  </span>
-                  {PRE_ACTION_LABELS[pre.kind]}
-                  {pre.kind === "call" ? ` ${pre.amount}` : ""}
-                  {selected && preActionExecuting ? " · 执行中…" : ""}
-                  <Haptic />
-                </button>
-              );
-            })
-          ) : null}
+                    <span className="line-clamp-2">{statusText}</span>
+                  </div>
+                  {!isFloat && modeSwitcher && (
+                    <div className="absolute bottom-0 right-0 flex h-10 items-center">{modeSwitcher}</div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {actionButtonsEl}
         </div>
-      </div>
+      )}
+      {isRight && actionButtonsEl}
     </footer>
   );
-
   return (
     <div className={gridRootClass}>
       {/* Top Bar */}
@@ -1754,7 +1823,7 @@ export function PokerTableView({
           )}
           <div
             ref={tableRef}
-            className="relative w-full max-w-5xl h-full min-h-[440px] sm:min-h-[520px] max-h-[820px] short:min-h-0"
+            className="relative w-full max-w-5xl h-full min-h-[440px] sm:min-h-[520px] max-h-[820px] short:min-h-0 tight:min-h-0"
           >
             {/* Felt Oval */}
             <div className="poker-rail absolute inset-x-[7%] inset-y-[14%] rounded-[999px] p-3 sm:p-5">
@@ -1769,59 +1838,59 @@ export function PokerTableView({
                 {/* Street & Pot Header */}
                 <div data-fx-avoid data-fit className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
                   <span className="rounded-full bg-black/40 px-3.5 py-1 text-xs sm:text-sm font-semibold text-emerald-200">
-                    {/* Phones: just "翻前"; the English name joins on wider screens */}
+                    {/* Smaller tables: just "翻前"; the English name joins on wider ones */}
                     {STREET_LABELS[state.street].split(" (")[0]}
-                    {STREET_LABELS[state.street].includes(" (") && (
-                      <span className="hidden sm:inline">
+                    {!compactPills && STREET_LABELS[state.street].includes(" (") && (
+                      <span>
                         {" ("}
                         {STREET_LABELS[state.street].split(" (")[1]}
                       </span>
                     )}
                   </span>
-                  {state.totalPot > 0 && (
-                    <span
-                      ref={potRef}
-                      style={
-                        state.street === "showdown"
-                          ? { transitionDelay: `${transition?.showdownNew ? transition.payoutAt + 200 : 0}ms` }
-                          : undefined
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-full bg-amber-500/25 border border-amber-400/50 px-4 py-1 text-sm sm:text-base font-mono font-extrabold text-amber-300 shadow transition-opacity duration-500 ${
-                        state.street === "showdown" ? "opacity-40" : ""
-                      }`}
-                    >
-                      <Coins className="h-4 w-4" />
-                      总底池{" "}
-                      <RollingNumber
-                        key={state.handNumber}
-                        value={state.totalPot}
-                        durationMs={350}
-                        className="tabular-nums"
-                      />
-                    </span>
-                  )}
-                  {/* Host: auto-next toggle. On phones it moves to the menu while a hand is on. */}
-                  {isHost && state.handNumber > 0 && (!narrowTable || !handInProgress) && (
+                  {/* Kept (invisible) while there is no pot: the row keeps its height. */}
+                  <span
+                    ref={potRef}
+                    aria-hidden={state.totalPot > 0 ? undefined : true}
+                    style={
+                      state.street === "showdown"
+                        ? { transitionDelay: `${transition?.showdownNew ? transition.payoutAt + 200 : 0}ms` }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full bg-amber-500/25 border border-amber-400/50 px-4 py-1 text-sm sm:text-base font-mono font-extrabold text-amber-300 shadow transition-opacity duration-500 ${
+                      state.totalPot > 0 ? "" : "invisible"
+                    } ${state.street === "showdown" ? "opacity-40" : ""}`}
+                  >
+                    <Coins className="h-4 w-4" />
+                    总底池{" "}
+                    <RollingNumber
+                      key={state.handNumber}
+                      value={state.totalPot}
+                      durationMs={350}
+                      className="tabular-nums"
+                    />
+                  </span>
+                  {/* Host: auto-next toggle. Smaller tables: just the icon. Phones: hidden while a hand
+                      is on (it is in the menu then) but still holding its place. */}
+                  {isHost && state.handNumber > 0 && (
                     <button
                       type="button"
                       onClick={() => onSetPaused(state.phase !== "paused")}
-                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs sm:text-sm font-medium transition ${
+                      title={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
+                      aria-label={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
+                      className={`inline-flex items-center gap-1 rounded-full border py-1 text-xs sm:text-sm font-medium transition ${
+                        compactPills ? "px-2" : "px-3"
+                      } ${narrowTable && handInProgress ? "invisible" : ""} ${
                         state.phase === "paused"
                           ? "border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
                           : "border-white/15 bg-black/40 text-slate-200 hover:bg-black/60"
                       }`}
                     >
                       {state.phase === "paused" ? (
-                        <>
-                          <Play className="h-3.5 w-3.5" />
-                          恢复自动下一局
-                        </>
+                        <Play className="h-3.5 w-3.5" />
                       ) : (
-                        <>
-                          <Pause className="h-3.5 w-3.5" />
-                          暂停自动开局
-                        </>
+                        <Pause className="h-3.5 w-3.5" />
                       )}
+                      {!compactPills && (state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局")}
                     </button>
                   )}
                 </div>
@@ -1919,9 +1988,12 @@ export function PokerTableView({
                   // Keep side seats fully on screen on narrow phones.
                   left: `clamp(${seatHalfWidth(slot.seatIndex)}px, ${slot.xPct}%, calc(100% - ${seatHalfWidth(slot.seatIndex)}px))`,
                   // Your own seat sits on the bottom edge: it is the tallest block (big cards).
+                  // The others never reach past the table's top or bottom edge (short screens).
                   ...(slot.seatIndex === me?.seatIndex
                     ? { bottom: "0.5%" }
-                    : { top: `${slot.yPct}%` }),
+                    : {
+                        top: `clamp(${seatHalfHeight(slot.seatIndex)}px, ${slot.yPct}%, calc(100% - ${seatHalfHeight(slot.seatIndex)}px))`,
+                      }),
                 }}
               >
                 <SeatBadge
