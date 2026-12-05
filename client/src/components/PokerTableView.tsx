@@ -180,6 +180,8 @@ const DOCK_QUERY =
   "(min-width: 1024px), (orientation: landscape) and (min-width: 768px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px)";
 /** Narrower than this, the panel always sits under the table (no room beside it, nor to float). */
 const WIDE_QUERY = "(min-width: 640px)";
+/** Computers (a mouse or trackpad): the panel floats by default, covering a corner of the felt. */
+const DESKTOP_QUERY = "(hover: hover) and (pointer: fine)";
 
 /**
  * Quick sizes. Pot fractions use standard pot-sized-raise maths. "N倍" raises to N times the
@@ -410,6 +412,9 @@ export function PokerTableView({
   );
   const [dockByDefault, setDockByDefault] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia(DOCK_QUERY).matches : true,
+  );
+  const [floatByDefault, setFloatByDefault] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(DESKTOP_QUERY).matches : true,
   );
   const [floatOffset, setFloatOffset] = useState<{ x: number; y: number }>(() => {
     try {
@@ -934,26 +939,26 @@ export function PokerTableView({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const wide = window.matchMedia(WIDE_QUERY);
-    const dock = window.matchMedia(DOCK_QUERY);
+    const queries = [WIDE_QUERY, DOCK_QUERY, DESKTOP_QUERY].map((q) => window.matchMedia(q));
+    const [wide, dock, desktop] = queries;
     const update = () => {
       setCanFloat(wide.matches);
       setDockByDefault(dock.matches);
+      setFloatByDefault(desktop.matches);
     };
     update();
-    wide.addEventListener("change", update);
-    dock.addEventListener("change", update);
+    for (const q of queries) q.addEventListener("change", update);
     return () => {
-      wide.removeEventListener("change", update);
-      dock.removeEventListener("change", update);
+      for (const q of queries) q.removeEventListener("change", update);
     };
   }, []);
 
-  // The default never covers the table: beside it where there is room, else under it. Floating
-  // over the table is the player's own pick.
+  // Default: floating on computers (it covers a corner of the felt, which a big screen can spare);
+  // on phones and tablets, beside the table where there is room, else under it: floating there
+  // would sit on your own seat.
   const effectiveMode: PanelMode = !canFloat
     ? "bottom"
-    : (panelMode ?? (dockByDefault ? "right" : "bottom"));
+    : (panelMode ?? (floatByDefault ? "float" : dockByDefault ? "right" : "bottom"));
 
   // Keep the floating panel inside the visible table area after viewport resizes.
   useEffect(() => {
@@ -1408,11 +1413,13 @@ export function PokerTableView({
     </span>
   );
 
-  // The panel never changes size during a game. Under the table, a panel that grows when it is your
-  // turn squeezes the table and the whole picture jumps; floating, it grows over the seats. So:
-  // - under the table (172px, as before the layout switch) and floating: fixed height. Sizing and
-  //   the status share one 92px slot (the status reads in its middle when there is nothing to
-  //   size), the buttons one 48px row;
+  // Nothing the panel does may move the table. Under the table, a panel that grows when it is your
+  // turn squeezes the table and the whole picture jumps. So:
+  // - under the table: fixed 172px (as before the layout switch). Sizing and the status share one
+  //   92px slot (the status reads in its middle when there is nothing to size), the buttons one
+  //   48px row;
+  // - floating: over the table, so its size moves nothing. Small while you wait (status bar and
+  //   the buttons' row), the sizing opens above the buttons on your turn; the buttons stay put;
   // - beside the table: a full-height column, buttons pinned to its foot in a fixed 104px block.
   const actionPanelEl = (
     <footer
@@ -1420,7 +1427,7 @@ export function PokerTableView({
       style={isFloat ? { transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)` } : undefined}
       className={
         isFloat
-          ? "pointer-events-auto absolute bottom-3 right-3 z-30 flex h-[216px] max-h-[calc(100%-16px)] w-[min(400px,calc(100%-24px))] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
+          ? "pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] w-[min(400px,calc(100%-24px))] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
           : isRight
             ? "col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-y-auto border-l border-slate-800/80 bg-slate-900/95 px-3.5 py-3.5"
             : "col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col border-t border-slate-800/80 bg-slate-900/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
@@ -1454,7 +1461,7 @@ export function PokerTableView({
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" />
-                {sizingEl && statusEl}
+                {statusEl}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {(floatOffset.x !== 0 || floatOffset.y !== 0) && (
@@ -1475,22 +1482,24 @@ export function PokerTableView({
           {/* The slot: sizing, or else the status in its middle. Fills what the fixed height leaves.
               Under the table the layout switcher sits in its bottom-right corner either way: at the
               end of the slider row, or on its own in the same place. */}
-          <div className="relative flex min-h-0 flex-1 flex-col justify-end">
-            {sizingEl ?? (
-              <>
-                <div
-                  className={`flex h-full items-center justify-center px-2 text-center text-sm ${
-                    isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
-                  } ${!isFloat && modeSwitcher ? "sm:px-32" : ""}`}
-                >
-                  <span className="line-clamp-2">{statusText}</span>
-                </div>
-                {!isFloat && modeSwitcher && (
-                  <div className="absolute bottom-0 right-0 flex h-10 items-center">{modeSwitcher}</div>
-                )}
-              </>
-            )}
-          </div>
+          {(!isFloat || sizingEl) && (
+            <div className="relative flex min-h-0 flex-1 flex-col justify-end">
+              {sizingEl ?? (
+                <>
+                  <div
+                    className={`flex h-full items-center justify-center px-2 text-center text-sm ${
+                      isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
+                    } ${!isFloat && modeSwitcher ? "sm:px-32" : ""}`}
+                  >
+                    <span className="line-clamp-2">{statusText}</span>
+                  </div>
+                  {!isFloat && modeSwitcher && (
+                    <div className="absolute bottom-0 right-0 flex h-10 items-center">{modeSwitcher}</div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           {actionButtonsEl}
         </div>
       )}
