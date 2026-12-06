@@ -47,6 +47,10 @@ export interface InternalPlayer {
    * when the next hand starts.
    */
   leaving: boolean;
+  /** Temporarily away ("暂离游戏"): check/fold current hand, then sit out next hands until returned. */
+  away: boolean;
+  /** Manually chose to reveal hole cards to the table once the hand finishes. */
+  showCards: boolean;
   preAction?: PreAction;
   /** The account sitting here (accounts on); never sent to clients. */
   userId?: string;
@@ -175,6 +179,10 @@ export class PokerTable {
     const { v: _v, players, config, roomCode: _code, ...fields } = structuredClone(snap);
     Object.assign(table, fields);
     table.config = { ...table.config, ...config };
+    for (const p of players) {
+      p.away = Boolean(p.away);
+      p.showCards = Boolean(p.showCards);
+    }
     table.playersBySeat = new Map(players.map((p) => [p.seatIndex, p]));
     return table;
   }
@@ -262,11 +270,92 @@ export class PokerTable {
       handsWon: 0,
       chipsAtHandStart: this.config.startingChips,
       leaving: false,
+      away: false,
+      showCards: false,
     };
 
     this.playersBySeat.set(seatIndex, player);
     this.addLog(`${nickname} 加入了房间（座位 ${seatIndex + 1}）`, "system");
     return player;
+  }
+
+  /**
+   * Toggles a player's "暂离游戏" (sit-out) state.
+   * Returns true if changed, false if already in the requested state.
+   */
+  public setAway(playerId: string, away: boolean): boolean {
+    const player = this.getPlayer(playerId);
+    if (!player || player.leaving) {
+      throw new Error("玩家不在房间中");
+    }
+    if (Boolean(player.away) === away) {
+      return false;
+    }
+    player.away = away;
+    if (away) {
+      player.preAction = undefined;
+      if (!this.isHandInProgress() || player.status === "sitting") {
+        player.status = "sitting_out";
+      }
+      this.addLog(
+        this.isHandInProgress() && player.status === "playing"
+          ? `${player.nickname} 暂离游戏（本局自动过牌/弃牌，下局暂不发牌）`
+          : `${player.nickname} 暂离游戏（下局暂不发牌）`,
+        "system",
+      );
+    } else {
+      if (!this.isHandInProgress() && player.status === "sitting_out" && player.chips > 0) {
+        player.status = "sitting";
+      }
+      this.addLog(
+        this.isHandInProgress() && player.status === "sitting_out"
+          ? `${player.nickname} 已回到游戏（下局恢复发牌）`
+          : `${player.nickname} 回到了游戏`,
+        "system",
+      );
+    }
+    return true;
+  }
+
+  /**
+   * Manually reveals a player's hole cards at showdown (or marks folded hole cards
+   * to be revealed once the hand finishes so mid-hand blocker info is never leaked).
+   */
+  public revealHand(playerId: string, reveal = true): boolean {
+    const player = this.getPlayer(playerId);
+    if (!player || player.leaving) {
+      throw new Error("玩家不在房间中");
+    }
+    if (player.holeCards.length === 0 || this.street === "waiting") {
+      throw new Error("当前没有可展示的手牌");
+    }
+
+    if (this.street === "showdown") {
+      if (!reveal) return false;
+      const contenders = this.getOrderedPlayers().filter(
+        (p) => p.status === "playing" || p.status === "allin",
+      ).length;
+      const autoRevealed =
+        contenders >= 2 && (player.status === "playing" || player.status === "allin");
+      if (autoRevealed || player.showCards) {
+        return false;
+      }
+      player.showCards = true;
+      this.addLog(
+        `${player.nickname} 展示了手牌（${player.holeCards.join(" ")}）`,
+        "system",
+      );
+      return true;
+    }
+
+    if (player.status !== "folded") {
+      throw new Error("牌局进行中仅弃牌玩家可预约亮牌");
+    }
+    if (Boolean(player.showCards) === reveal) {
+      return false;
+    }
+    player.showCards = reveal;
+    return true;
   }
 
   public isHandInProgress(): boolean {
@@ -392,7 +481,7 @@ export class PokerTable {
     player.totalBuyIn += addAmount;
     // A rebuy is not a hand result: keep it out of the current hand's win/loss delta.
     player.chipsAtHandStart += addAmount;
-    if (player.status === "sitting_out") {
+    if (player.status === "sitting_out" && !player.away) {
       player.status = "sitting";
     }
     this.addLog(`${player.nickname} 补码 +${addAmount}（当前 ${player.chips}）`, "system");
@@ -439,7 +528,8 @@ export class PokerTable {
       p.lastActedRaiseVersion = 0;
       p.handsPlayed = 0;
       p.handsWon = 0;
-      p.status = "sitting";
+      p.status = p.chips <= 0 || p.away ? "sitting_out" : "sitting";
+      p.showCards = false;
       p.preAction = undefined;
     }
 
@@ -538,7 +628,7 @@ export class PokerTable {
 
   public getEligibleCount(): number {
     return this.getOrderedPlayers().filter(
-      (p) => p.chips > 0 && p.status !== "sitting_out" && !p.leaving,
+      (p) => p.chips > 0 && p.status !== "sitting_out" && !p.away && !p.leaving,
     ).length;
   }
 
@@ -563,19 +653,20 @@ export class PokerTable {
       p.handName = undefined;
       p.bestCards = undefined;
       p.lastActedRaiseVersion = 0;
+      p.showCards = false;
       p.preAction = undefined;
       // Reset for everyone (not only those dealt in), otherwise a busted player's stale
       // value produces a phantom loss in every later hand's ledger entry.
       p.chipsAtHandStart = p.chips;
-      if (p.chips <= 0) {
+      if (p.chips <= 0 || p.away) {
         p.status = "sitting_out";
-      } else if (p.status !== "sitting_out") {
+      } else {
         p.status = "sitting";
       }
     }
 
     const eligible = this.getOrderedPlayers().filter(
-      (p) => p.chips > 0 && p.status !== "sitting_out",
+      (p) => p.chips > 0 && p.status !== "sitting_out" && !p.away,
     );
     if (eligible.length < 2) {
       this.phase = "lobby";
@@ -1193,6 +1284,7 @@ export class PokerTable {
 
     const msg = `${survivor.nickname} 独赢底池 ${totalPot}（其余玩家弃牌）`;
     this.addLog(msg, "win");
+    this.logPreselectedReveals();
     this.recordReplayFrame(msg, null);
     this.emitHandFinished([survivor.playerId], `${survivor.nickname} 独赢底池 ${totalPot}`);
   }
@@ -1302,6 +1394,7 @@ export class PokerTable {
       })
       .join(" | ");
 
+    this.logPreselectedReveals();
     this.recordReplayFrame(`摊牌结算：${summaryText}`, null);
     this.emitHandFinished(Array.from(allWinnerIds), summaryText);
   }
@@ -1344,6 +1437,17 @@ export class PokerTable {
         ? structuredClone(this.showdownResults)
         : undefined,
     });
+  }
+
+  private logPreselectedReveals(): void {
+    for (const p of this.getOrderedPlayers()) {
+      if (p.status === "folded" && p.showCards && p.holeCards.length > 0) {
+        this.addLog(
+          `${p.nickname} 展示了手牌（${p.holeCards.join(" ")}）`,
+          "system",
+        );
+      }
+    }
   }
 
   private emitHandFinished(winnerIds: string[], summary: string): void {
@@ -1409,7 +1513,11 @@ export class PokerTable {
       const isSelf = p.playerId === viewerPlayerId;
       const isContender = p.status === "playing" || p.status === "allin";
       const shouldRevealAtShowdown = isMultiShowdown && isContender;
-      const canSeeCards = isSelf || ((isMultiShowdown || isAllInRunout) && isContender);
+      const isManuallyShownAtEnd = this.street === "showdown" && p.showCards;
+      const canSeeCards =
+        isSelf ||
+        ((isMultiShowdown || isAllInRunout) && isContender) ||
+        isManuallyShownAtEnd;
 
       return {
         playerId: p.playerId,
@@ -1429,6 +1537,8 @@ export class PokerTable {
         bestCards: shouldRevealAtShowdown ? p.bestCards : undefined,
         totalBuyIn: p.totalBuyIn,
         leaving: p.leaving || undefined,
+        away: p.away || undefined,
+        showCards: (isSelf || this.street === "showdown") && p.showCards ? true : undefined,
         guest: p.guest || undefined,
       };
     });

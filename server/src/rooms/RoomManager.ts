@@ -11,9 +11,11 @@ import type {
   PreActionPayload,
   RebuyPayload,
   ReconnectPayload,
+  RevealHandPayload,
   RoomConfig,
   RoomLedgerView,
   RoomListItem,
+  SetAwayPayload,
   StartGamePayload,
   TogglePausePayload,
   UpdateConfigPayload,
@@ -463,9 +465,51 @@ export class RoomManager {
       },
     );
 
+    this.handle<SetAwayPayload | undefined>(
+      socket,
+      "game:set_away",
+      (payload): BasicAck => {
+        const { ctx, player } = this.requireSocketContext(socket);
+        const wantAway =
+          typeof payload?.away === "boolean" ? payload.away : !player.away;
+        const changed = ctx.table.setAway(player.playerId, wantAway);
+        if (!changed) {
+          return { ok: true, code: "NOOP" };
+        }
+        ctx.lastActivityAt = Date.now();
+        this.syncTimersAfterStateChange(ctx);
+        this.broadcastRoom(ctx);
+        return { ok: true };
+      },
+    );
+
+    this.handle<RevealHandPayload | undefined>(
+      socket,
+      "game:reveal_hand",
+      (payload): BasicAck => {
+        const { ctx, player } = this.requireSocketContext(socket);
+        const wantReveal =
+          typeof payload?.reveal === "boolean" ? payload.reveal : !player.showCards;
+        const changed = ctx.table.revealHand(player.playerId, wantReveal);
+        if (!changed) {
+          return { ok: true, code: "NOOP" };
+        }
+        ctx.lastActivityAt = Date.now();
+        if (ctx.table.street === "showdown") {
+          this.broadcastRoom(ctx);
+        } else {
+          this.emitStateTo(ctx, player.playerId);
+        }
+        return { ok: true };
+      },
+    );
+
     this.handle<PlayerActionPayload>(socket, "game:action", (payload): BasicAck => {
       const { ctx, player } = this.requireSocketContext(socket);
       const { table } = ctx;
+      if (player.away) {
+        throw new GameError("STALE", "你当前处于暂离状态，请先点击「回到游戏」");
+      }
       if (
         typeof payload?.turnSeq === "number" &&
         payload.turnSeq !== table.turnSeq
@@ -803,10 +847,12 @@ export class RoomManager {
 
   private syncTimersAfterStateChange(ctx: RoomContext): void {
     const { table } = ctx;
+    const activePlayerPreview =
+      table.activeSeat !== null ? table.playersBySeat.get(table.activeSeat) : undefined;
     const key =
       table.street === "showdown" || table.street === "waiting"
         ? `${table.handNumber}:${table.turnSeq}:${table.street}:${table.phase}`
-        : `${table.handNumber}:${table.turnSeq}:${table.street}`;
+        : `${table.handNumber}:${table.turnSeq}:${table.street}:${activePlayerPreview?.away ? "away" : "human"}`;
     if (ctx.timerKey === key) return;
 
     this.clearRoomTimers(ctx);
@@ -844,6 +890,26 @@ export class RoomManager {
     const activePlayer = table.playersBySeat.get(table.activeSeat);
     if (!activePlayer) {
       table.turnDeadline = null;
+      return;
+    }
+
+    // Temporarily away human ("暂离游戏"): check for free if possible, otherwise fold.
+    if (!activePlayer.isBot && activePlayer.away) {
+      table.turnDeadline = null;
+      ctx.autoActTimer = setTimeout(() => {
+        this.safely("awayAutoAct", () => {
+          if (table.turnSeq !== expectedSeq) return;
+          const p = table.playersBySeat.get(activePlayer.seatIndex);
+          if (!p || p.playerId !== activePlayer.playerId || !p.away) return;
+          const avail = table.getAvailableActions(p.playerId);
+          if (!avail) return;
+
+          table.act(p.playerId, avail.canCheck ? "check" : "fold");
+          ctx.lastActivityAt = Date.now();
+          this.syncTimersAfterStateChange(ctx);
+          this.broadcastRoom(ctx);
+        });
+      }, this.preActionDelayMs);
       return;
     }
 

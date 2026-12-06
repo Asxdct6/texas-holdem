@@ -104,7 +104,13 @@ export function SeatBadge({
       className={`relative flex flex-col items-center transition-opacity duration-300 ${
         // Landscape phones: your cards sit beside your nameplate, saving the table's height.
         isSelf ? "short:flex-row short:gap-1.5" : ""
-      } ${isFolded ? "opacity-55" : "opacity-100"}`}
+      } ${
+        isFolded && !(player.showCards && player.holeCards?.length)
+          ? "opacity-55"
+          : isFolded
+            ? "opacity-90"
+            : "opacity-100"
+      }`}
     >
       {/* Hole cards */}
       {/* Fixed height (the tallest thing it can hold), so a seat never changes size when cards
@@ -214,6 +220,22 @@ export function SeatBadge({
                 游客
               </span>
             )}
+            {player.away && (
+              <span
+                title="暂离游戏：自动过牌/弃牌，下局暂不发牌"
+                className="shrink-0 rounded border border-amber-400/40 bg-amber-500/20 px-1 text-[9px] font-bold leading-4 text-amber-200"
+              >
+                暂离
+              </span>
+            )}
+            {player.showCards && (
+              <span
+                title={isSelf && player.holeCards?.length ? "已亮牌 / 本局结束后亮牌" : "已主动亮牌展示"}
+                className="shrink-0 rounded border border-sky-400/40 bg-sky-500/20 px-1 text-[9px] font-bold leading-4 text-sky-200"
+              >
+                亮牌
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
@@ -283,6 +305,10 @@ export function SeatBadge({
           ) : player.lastAction ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-200">
               {player.lastAction}
+            </span>
+          ) : player.away ? (
+            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-amber-300">
+              暂离中
             </span>
           ) : null}
         </div>

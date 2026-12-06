@@ -504,6 +504,8 @@ function GameApp({
           onStartGame={(afterHand: number) => emitChecked("game:start", { afterHand })}
           onStopGame={() => emitChecked("game:stop")}
           onSetPaused={(paused: boolean) => emitChecked("game:toggle_pause", { paused })}
+          onSetAway={(away: boolean) => emitChecked("game:set_away", { away })}
+          onRevealHand={(reveal: boolean) => emitChecked("game:reveal_hand", { reveal })}
           onAction={(type: ActionType, amount: number | undefined, turnSeq: number) =>
             emitChecked("game:action", { type, amount, turnSeq })
           }

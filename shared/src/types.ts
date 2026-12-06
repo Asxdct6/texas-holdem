@@ -113,6 +113,16 @@ export interface TogglePausePayload {
   paused?: boolean;
 }
 
+export interface SetAwayPayload {
+  /** Desired away ("暂离") state. When true: check/fold current hand, skip next hands until returned. */
+  away?: boolean;
+}
+
+export interface RevealHandPayload {
+  /** Whether to show hole cards once the hand reaches showdown. */
+  reveal?: boolean;
+}
+
 export interface PingAck {
   /** Server wall-clock time (ms) when the ping was handled; used for clock-offset estimation. */
   t: number;
@@ -160,6 +170,10 @@ export interface PublicPlayerView {
   totalBuyIn: number;
   /** Left the room during a hand; seat is freed when the hand ends. */
   leaving?: boolean;
+  /** Temporarily sitting out ("暂离游戏"): auto check/fold current hand and skipped on subsequent hands until returning. */
+  away?: boolean;
+  /** Manually revealed (at showdown) or queued to show once hand finishes (to self only). */
+  showCards?: boolean;
   /** Came in through a shared entrance and picked this nickname (not a personal account). */
   guest?: boolean;
 }

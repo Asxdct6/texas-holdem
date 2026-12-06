@@ -381,4 +381,268 @@ describe("RoomManager & Socket.IO Integration", () => {
     expect(mainAfter!.playerCount).toBe(0);
     expect(mainAfter!.botCount).toBe(0);
   });
+
+  it("supports away mode (暂离游戏): auto-checks when free, folds on bet/raise, skips next hands until returning", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-away-test-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+      preActionDelayMs: 20,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    const p3 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2, p3);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+      new Promise<void>((r) => p3.on("connect", r)),
+    ]);
+
+    const cAck = await emitAck<AuthSessionAck>(p1, "room:create", {
+      nickname: "房主",
+      config: { maxPlayers: 6, startingChips: 1000, smallBlind: 5, bigBlind: 10 },
+    });
+    const code = cAck.roomCode!;
+    const j2 = await emitAck<AuthSessionAck>(p2, "room:join", { roomCode: code, nickname: "玩家二" });
+    const j3 = await emitAck<AuthSessionAck>(p3, "room:join", { roomCode: code, nickname: "暂离者" });
+    expect(j2.ok && j3.ok).toBe(true);
+
+    const byId = new Map<string, Socket>([
+      [cAck.playerId!, p1],
+      [j2.playerId!, p2],
+      [j3.playerId!, p3],
+    ]);
+
+    // Start hand #1; everyone checks/calls preflop to reach the flop where all bets start at 0
+    let curPromise = waitForState(p1, (s) => s.handNumber === 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    let cur = await curPromise;
+
+    while (cur.street === "preflop" && cur.activeSeat !== null) {
+      const active = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
+      const sock = byId.get(active.playerId)!;
+      const stateNext = waitForState(p1, (s) => s.turnSeq > cur.turnSeq);
+      // Wait for active player's availableActions via their socket, or send call/check safely
+      const actionType = active.currentBet < cur.currentHighestBet ? "call" : "check";
+      expect((await emitAck<BasicAck>(sock, "game:action", { type: actionType, turnSeq: cur.turnSeq })).ok).toBe(true);
+      cur = await stateNext;
+    }
+    expect(cur.street).toBe("flop");
+
+    // Player 3 ("暂离者") goes away on the flop
+    const awayPromise = waitForState(p1, (s) =>
+      s.players.some((p) => p.playerId === j3.playerId && p.away === true),
+    );
+    expect((await emitAck<BasicAck>(p3, "game:set_away", { away: true })).ok).toBe(true);
+    cur = await awayPromise;
+
+    // Play out the flop: check for active humans, expect j3 auto-checks if reached with 0 bet,
+    // and once another human bets, j3 auto-folds on their next turn.
+    let p3AutoChecked = false;
+    let betPlaced = false;
+    while (cur.street === "flop") {
+      if (cur.activeSeat === null) break;
+      const active = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
+      if (active.playerId === j3.playerId) {
+        const prevSeq = cur.turnSeq;
+        cur = await waitForState(p1, (s) => s.turnSeq > prevSeq);
+        const updatedP3 = cur.players.find((p) => p.playerId === j3.playerId)!;
+        if (!betPlaced) {
+          expect(updatedP3.status).toBe("playing");
+          expect(updatedP3.lastAction).toBe("过牌");
+          p3AutoChecked = true;
+        } else {
+          expect(updatedP3.status).toBe("folded");
+        }
+        continue;
+      }
+      const sock = byId.get(active.playerId)!;
+      const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq);
+      if (!betPlaced && cur.currentHighestBet === 0 && (p3AutoChecked || cur.players.find((p) => p.playerId === j3.playerId)!.status === "playing")) {
+        // Place a bet once on flop (or after p3 checked / before p3 acts again) so p3 faces a bet or p1/p2 wrap flop
+        if (p3AutoChecked || active.seatIndex < cur.players.find((p) => p.playerId === j3.playerId)!.seatIndex) {
+          betPlaced = true;
+          expect((await emitAck<BasicAck>(sock, "game:action", { type: "bet", amount: 20, turnSeq: cur.turnSeq })).ok).toBe(true);
+        } else {
+          expect((await emitAck<BasicAck>(sock, "game:action", { type: "check", turnSeq: cur.turnSeq })).ok).toBe(true);
+        }
+      } else {
+        const actType = active.currentBet < cur.currentHighestBet ? "call" : "check";
+        expect((await emitAck<BasicAck>(sock, "game:action", { type: actType, turnSeq: cur.turnSeq })).ok).toBe(true);
+      }
+      cur = await nextP;
+    }
+
+    // Finish hand #1 to showdown by checking/folding remaining streets if needed
+    while (cur.street !== "showdown" && cur.street !== "waiting") {
+      if (cur.activeSeat === null) {
+        cur = await waitForState(p1, (s) => s.street === "showdown" || s.activeSeat !== null);
+        continue;
+      }
+      const active = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
+      if (active.playerId === j3.playerId) {
+        const prevSeq = cur.turnSeq;
+        cur = await waitForState(p1, (s) => s.turnSeq > prevSeq);
+        continue;
+      }
+      const sock = byId.get(active.playerId)!;
+      const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq);
+      // Bet on turn if bet wasn't faced yet so j3 definitely faces a bet and folds
+      if (!betPlaced && cur.currentHighestBet === 0) {
+        betPlaced = true;
+        expect((await emitAck<BasicAck>(sock, "game:action", { type: "bet", amount: 20, turnSeq: cur.turnSeq })).ok).toBe(true);
+      } else {
+        const actType = active.currentBet < cur.currentHighestBet ? "call" : "check";
+        expect((await emitAck<BasicAck>(sock, "game:action", { type: actType, turnSeq: cur.turnSeq })).ok).toBe(true);
+      }
+      cur = await nextP;
+    }
+    expect(betPlaced).toBe(true);
+    expect(cur.players.find((p) => p.playerId === j3.playerId)!.status).toBe("folded");
+
+    // Start hand #2 while p3 is still away -> p3 must NOT be dealt cards
+    const h2Promise = waitForState(p1, (s) => s.handNumber === 2 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start", { afterHand: 1 })).ok).toBe(true);
+    const h2 = await h2Promise;
+    const p3InH2 = h2.players.find((p) => p.playerId === j3.playerId)!;
+    expect(p3InH2.away).toBe(true);
+    expect(p3InH2.status).toBe("sitting_out");
+    expect(p3InH2.hasCards).toBe(false);
+
+    // P2 folds in hand #2 so hand #2 ends, then p3 clicks "回到游戏" and gets dealt in hand #3
+    const h2Active = h2.players.find((p) => p.seatIndex === h2.activeSeat)!;
+    const showdown2 = waitForState(p1, (s) => s.handNumber === 2 && s.street === "showdown");
+    expect((await emitAck<BasicAck>(byId.get(h2Active.playerId)!, "game:action", { type: "fold", turnSeq: h2.turnSeq })).ok).toBe(true);
+    await showdown2;
+
+    const backPromise = waitForState(p1, (s) =>
+      s.players.some((p) => p.playerId === j3.playerId && !p.away && p.status === "sitting"),
+    );
+    expect((await emitAck<BasicAck>(p3, "game:set_away", { away: false })).ok).toBe(true);
+    await backPromise;
+
+    const h3Promise = waitForState(p1, (s) => s.handNumber === 3 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start", { afterHand: 2 })).ok).toBe(true);
+    const h3 = await h3Promise;
+    const p3InH3 = h3.players.find((p) => p.playerId === j3.playerId)!;
+    expect(p3InH3.away).toBeUndefined();
+    expect(p3InH3.status).toBe("playing");
+    expect(p3InH3.hasCards).toBe(true);
+  }, 15000);
+
+  it("supports manual show-hand (展示手牌) after folding or winning uncontested without leaking mid-hand", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-reveal-test-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    const p3 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2, p3);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+      new Promise<void>((r) => p3.on("connect", r)),
+    ]);
+
+    const cAck = await emitAck<AuthSessionAck>(p1, "room:create", { nickname: "A" });
+    const code = cAck.roomCode!;
+    const j2 = await emitAck<AuthSessionAck>(p2, "room:join", { roomCode: code, nickname: "B" });
+    const j3 = await emitAck<AuthSessionAck>(p3, "room:join", { roomCode: code, nickname: "C" });
+    const byId = new Map<string, Socket>([
+      [cAck.playerId!, p1],
+      [j2.playerId!, p2],
+      [j3.playerId!, p3],
+    ]);
+
+    const h1Start = waitForState(p1, (s) => s.handNumber === 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    const s0 = await h1Start;
+
+    // First actor folds mid-hand and queues show-after-hand
+    const firstActor = s0.players.find((p) => p.seatIndex === s0.activeSeat)!;
+    const firstSock = byId.get(firstActor.playerId)!;
+    const afterFirstFold = waitForState(
+      firstSock,
+      (s) => s.turnSeq > s0.turnSeq && s.players.find((p) => p.playerId === firstActor.playerId)?.status === "folded",
+    );
+    expect((await emitAck<BasicAck>(firstSock, "game:action", { type: "fold", turnSeq: s0.turnSeq })).ok).toBe(true);
+    const sAfterFold = await afterFirstFold;
+
+    const myFoldedCards = sAfterFold.players.find((p) => p.playerId === firstActor.playerId)!.holeCards;
+    expect(myFoldedCards).toHaveLength(2);
+
+    // Queue reveal while hand is still active
+    const selfQueuedP = waitForState(firstSock, (s) =>
+      Boolean(s.players.find((p) => p.playerId === firstActor.playerId)?.showCards),
+    );
+    expect((await emitAck<BasicAck>(firstSock, "game:reveal_hand", { reveal: true })).ok).toBe(true);
+    await selfQueuedP;
+
+    // Anti-cheat: second actor still MUST NOT see firstActor's cards mid-hand
+    const secondActor = sAfterFold.players.find((p) => p.seatIndex === sAfterFold.activeSeat)!;
+    const secondSock = byId.get(secondActor.playerId)!;
+    const oppCardsMidHand = (
+      await new Promise<RoomStateView>((resolve) => {
+        // Trigger a read via preAction no-op or wait briefly if already latest; simply check current state
+        secondSock.emit("game:preaction", { preAction: null }, () => {});
+        secondSock.once("room:state", resolve);
+      })
+    ).players.find((p) => p.playerId === firstActor.playerId);
+    expect(oppCardsMidHand?.holeCards).toBeUndefined();
+    expect(oppCardsMidHand?.showCards).toBeUndefined();
+
+    // Second actor also folds -> uncontested win for remaining survivor (showdown)
+    const showdownP = waitForState(secondSock, (s) => s.street === "showdown");
+    expect((await emitAck<BasicAck>(secondSock, "game:action", { type: "fold", turnSeq: sAfterFold.turnSeq })).ok).toBe(true);
+    const showdownView = await showdownP;
+
+    // Now everyone sees firstActor's queued folded cards!
+    expect(showdownView.players.find((p) => p.playerId === firstActor.playerId)?.holeCards).toEqual(myFoldedCards);
+
+    // Meanwhile the uncontested winner's cards are still hidden until they manually click "展示手牌"
+    const winnerId = showdownView.showdownResults![0].winnerIds[0];
+    expect(showdownView.players.find((p) => p.playerId === winnerId)?.holeCards).toBeUndefined();
+
+    const winnerSock = byId.get(winnerId)!;
+    const winnerRevealedP = waitForState(secondSock, (s) =>
+      Boolean(s.players.find((p) => p.playerId === winnerId)?.holeCards?.length),
+    );
+    expect((await emitAck<BasicAck>(winnerSock, "game:reveal_hand", { reveal: true })).ok).toBe(true);
+    const revealedView = await winnerRevealedP;
+    expect(revealedView.players.find((p) => p.playerId === winnerId)?.holeCards).toHaveLength(2);
+    expect(revealedView.players.find((p) => p.playerId === winnerId)?.showCards).toBe(true);
+  });
 });

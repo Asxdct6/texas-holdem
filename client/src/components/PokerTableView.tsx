@@ -10,9 +10,11 @@ import {
 import {
   Bot,
   Check,
+  Coffee,
   Coins,
   Copy,
   Ellipsis,
+  Eye,
   Film,
   GripHorizontal,
   History,
@@ -74,6 +76,8 @@ interface PokerTableViewProps {
   onStartGame: (afterHand: number) => void;
   onStopGame: () => void;
   onSetPaused: (paused: boolean) => void;
+  onSetAway: (away: boolean) => void;
+  onRevealHand: (reveal: boolean) => void;
   onAction: (
     type: ActionType,
     amount: number | undefined,
@@ -363,6 +367,8 @@ export function PokerTableView({
   onStartGame,
   onStopGame,
   onSetPaused,
+  onSetAway,
+  onRevealHand,
   onAction,
   onPreAction,
   onRebuy,
@@ -377,6 +383,7 @@ export function PokerTableView({
 }: PokerTableViewProps) {
   const me = state.players.find((p) => p.playerId === state.myPlayerId);
   const isHost = Boolean(me?.isHost);
+  const isAway = Boolean(me?.away);
   const avail = state.availableActions;
 
   const sound = useSoundSettings();
@@ -497,7 +504,31 @@ export function PokerTableView({
 
   // Your turn: a chime (also in the background), a buzz on phones, the tab title flashes
   // while you are away; and the screen stays on while you are seated.
-  const isMyTurn = Boolean(avail) && !state.myPreAction;
+  const isMyTurn = Boolean(avail) && !state.myPreAction && !isAway;
+  const contenderCount = state.players.filter(
+    (p) => p.status === "playing" || p.status === "allin",
+  ).length;
+  const autoRevealedAtShowdown = Boolean(
+    me &&
+      state.street === "showdown" &&
+      contenderCount >= 2 &&
+      (me.status === "playing" || me.status === "allin"),
+  );
+  const canPreSelectShow = Boolean(
+    me &&
+      !isAway &&
+      state.street !== "waiting" &&
+      state.street !== "showdown" &&
+      me.status === "folded" &&
+      (me.holeCards?.length ?? 0) > 0,
+  );
+  const canShowAtShowdown = Boolean(
+    me &&
+      !isAway &&
+      state.street === "showdown" &&
+      (me.holeCards?.length ?? 0) > 0 &&
+      !autoRevealedAtShowdown,
+  );
   useEffect(() => {
     if (isMyTurn && !prevTurnRef.current) sfx.play("turn", { evenHidden: true });
     prevTurnRef.current = isMyTurn;
@@ -861,6 +892,7 @@ export function PokerTableView({
     : 0;
   const canPreAct = Boolean(
     me &&
+      !isAway &&
       me.status === "playing" &&
       !canModifyBetweenHands &&
       state.activeSeat !== null &&
@@ -892,7 +924,9 @@ export function PokerTableView({
   const actionsLocked = Boolean(pending) || !socketConnected;
   /** It's our turn and the server is about to run our pre-action: keep showing the pre-action row. */
   const preActionExecuting = Boolean(avail && state.myPreAction);
-  const showSizing = Boolean(avail && !preActionExecuting && (avail.canBet || avail.canRaise));
+  const showSizing = Boolean(
+    avail && !preActionExecuting && !isAway && (avail.canBet || avail.canRaise),
+  );
   const resultLines = state.showdownResults?.map((res, idx) => {
     const names = res.winnerIds
       .map((id) => state.players.find((p) => p.playerId === id)?.nickname ?? id)
@@ -906,8 +940,12 @@ export function PokerTableView({
     );
   });
 
-  const statusText = preActionExecuting
-    ? "轮到你了，正在执行预选操作…"
+  const statusText = isAway
+    ? me?.status === "playing"
+      ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
+      : "你已暂离游戏，下局暂不发牌"
+    : preActionExecuting
+      ? "轮到你了，正在执行预选操作…"
     : avail
       ? `轮到你行动${remainSec !== null ? ` · 剩 ${remainSec}s` : ""}`
       : state.street === "waiting"
@@ -1063,7 +1101,7 @@ export function PokerTableView({
         tag === "SELECT" ||
         Boolean(el?.isContentEditable);
       if (typing || showSettings || showLedger || showReplays) return;
-      if (!avail || preActionExecuting || actionsLocked) return;
+      if (!avail || preActionExecuting || actionsLocked || isAway) return;
       const key = e.key.toLowerCase();
       const canSize = avail.canBet || avail.canRaise;
       if (key === "f") {
@@ -1145,12 +1183,55 @@ export function PokerTableView({
   const actionButtonsEl = (
     <div
       className={`grid shrink-0 gap-2 sm:gap-2.5 ${
-        isRight
-          ? "h-[104px] grid-cols-2 content-end"
-          : "h-12 grid-cols-[1fr_1.15fr_1.45fr]"
+        isAway
+          ? isRight
+            ? "h-[104px] grid-cols-2 content-end"
+            : isHost && canModifyBetweenHands
+              ? "h-12 grid-cols-2"
+              : "h-12 grid-cols-1"
+          : isRight
+            ? "h-[104px] grid-cols-2 content-end"
+            : "h-12 grid-cols-[1fr_1.15fr_1.45fr]"
       }`}
     >
-      {isMyTurn && avail ? (
+      {isAway ? (
+        <>
+          <button
+            type="button"
+            disabled={!socketConnected}
+            onClick={() => onSetAway(false)}
+            className={`relative inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-3 text-sm font-extrabold text-slate-950 shadow-lg hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:text-base ${
+              isRight && !(isHost && canModifyBetweenHands) ? "col-span-2" : ""
+            }`}
+          >
+            <Coffee className="h-4 w-4" />
+            回到游戏
+            <Haptic />
+          </button>
+          {isHost && canModifyBetweenHands && (
+            <button
+              type="button"
+              disabled={
+                state.players.filter(
+                  (p) =>
+                    p.chips > 0 &&
+                    p.status !== "sitting_out" &&
+                    !p.leaving &&
+                    !p.away,
+                ).length < 2
+              }
+              onClick={() => onStartGame(state.handNumber)}
+              className={`relative inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-amber-500 px-3 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base ${
+                isRight ? "col-span-2" : ""
+              }`}
+            >
+              <Play className="h-4 w-4 fill-current" />
+              {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
+              <Haptic />
+            </button>
+          )}
+        </>
+      ) : isMyTurn && avail ? (
         <>
           <button
             type="button"
@@ -1220,20 +1301,84 @@ export function PokerTableView({
           )}
         </>
       ) : isHost && canModifyBetweenHands ? (
+        <>
+          <button
+            type="button"
+            disabled={
+              state.players.filter(
+                (p) =>
+                  p.chips > 0 &&
+                  p.status !== "sitting_out" &&
+                  !p.leaving &&
+                  !p.away,
+              ).length < 2
+            }
+            onClick={() => onStartGame(state.handNumber)}
+            className={`relative h-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base ${
+              canShowAtShowdown
+                ? isRight
+                  ? "col-span-2"
+                  : "col-span-2"
+                : isRight
+                  ? "col-span-2"
+                  : "col-span-3"
+            }`}
+          >
+            <Play className="h-4 w-4 fill-current" />
+            {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
+            <Haptic />
+          </button>
+          {canShowAtShowdown && (
+            <button
+              type="button"
+              disabled={!socketConnected || Boolean(me?.showCards)}
+              onClick={() => onRevealHand(true)}
+              className={`relative inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border px-2 text-xs sm:text-sm font-bold transition ${
+                isRight ? "col-span-2" : ""
+              } ${
+                me?.showCards
+                  ? "border-sky-400/50 bg-sky-500/20 text-sky-200 cursor-default"
+                  : "border-sky-400/70 bg-sky-600 text-white hover:bg-sky-500 active:scale-[0.98]"
+              }`}
+            >
+              <Eye className="h-4 w-4" />
+              {me?.showCards ? "已展示手牌" : "展示手牌"}
+              <Haptic />
+            </button>
+          )}
+        </>
+      ) : canShowAtShowdown ? (
         <button
           type="button"
-          disabled={
-            state.players.filter(
-              (p) => p.chips > 0 && p.status !== "sitting_out" && !p.leaving,
-            ).length < 2
-          }
-          onClick={() => onStartGame(state.handNumber)}
-          className={`relative h-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 sm:text-base ${
+          disabled={!socketConnected || Boolean(me?.showCards)}
+          onClick={() => onRevealHand(true)}
+          className={`relative inline-flex h-12 items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition sm:text-base ${
             isRight ? "col-span-2" : "col-span-3"
+          } ${
+            me?.showCards
+              ? "border-sky-400/50 bg-sky-500/20 text-sky-200 cursor-default"
+              : "border-sky-400/70 bg-sky-600 text-white hover:bg-sky-500 active:scale-[0.98]"
           }`}
         >
-          <Play className="h-4 w-4 fill-current" />
-          {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
+          <Eye className="h-4 w-4" />
+          {me?.showCards ? "已向桌面展示手牌" : "展示手牌"}
+          <Haptic />
+        </button>
+      ) : canPreSelectShow ? (
+        <button
+          type="button"
+          disabled={!socketConnected}
+          onClick={() => onRevealHand(!me?.showCards)}
+          className={`relative inline-flex h-12 items-center justify-center gap-2 rounded-2xl border px-3 text-xs sm:text-sm font-semibold transition ${
+            isRight ? "col-span-2" : "col-span-3"
+          } ${
+            me?.showCards
+              ? "border-sky-400 bg-sky-600/35 text-sky-100"
+              : "border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700"
+          }`}
+        >
+          <Eye className="h-4 w-4" />
+          {me?.showCards ? "已预约：本局结束后亮牌（点击取消）" : "本局结束后展示手牌"}
           <Haptic />
         </button>
       ) : canPreAct || preActionExecuting ? (
@@ -1562,6 +1707,25 @@ export function PokerTableView({
 
         {/* Wide screens: all buttons, on one row (the header never wraps: it would push the table) */}
         <div className="hidden shrink-0 items-center gap-2 xl:flex short:hidden">
+          {me && (
+            <button
+              type="button"
+              onClick={() => onSetAway(!isAway)}
+              title={
+                isAway
+                  ? "回到游戏（恢复手动操作与下局发牌）"
+                  : "暂离游戏（本局自动过牌/加码弃牌，下局暂不发牌）"
+              }
+              className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold transition ${
+                isAway
+                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+              }`}
+            >
+              <Coffee className="h-4 w-4" />
+              <span>{isAway ? "回到游戏" : "暂离游戏"}</span>
+            </button>
+          )}
           {canRebuyNow && (
             <button
               type="button"
@@ -1703,6 +1867,20 @@ export function PokerTableView({
 
         {/* Narrower screens: one row; everything else lives in the menu */}
         <div className="flex shrink-0 items-center gap-1.5 xl:hidden short:flex">
+          {me && (
+            <button
+              type="button"
+              onClick={() => onSetAway(!isAway)}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold ${
+                isAway
+                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+              }`}
+            >
+              <Coffee className="h-3.5 w-3.5" />
+              {isAway ? "回到游戏" : "暂离"}
+            </button>
+          )}
           {canRebuyNow && (
             <button
               type="button"
@@ -1728,6 +1906,14 @@ export function PokerTableView({
             <div className="fixed inset-0 z-40 xl:hidden short:block" onClick={() => setMenuOpen(false)} />
             <div className="fx-fade-up absolute right-2 top-full z-50 mt-1.5 max-h-[80dvh] w-56 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-1.5 shadow-2xl xl:hidden short:block">
               {[
+                me
+                  ? {
+                      key: "away",
+                      icon: Coffee,
+                      label: isAway ? "回到游戏" : "暂离游戏",
+                      run: () => onSetAway(!isAway),
+                    }
+                  : null,
                 isHost && emptySeatCount > 0
                   ? { key: "bot", icon: Bot, label: "添加 1 个 Bot", run: () => onAddBots(1) }
                   : null,
