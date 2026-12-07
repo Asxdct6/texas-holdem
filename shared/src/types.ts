@@ -199,6 +199,29 @@ export interface ActionLogEntry {
   kind: "system" | "action" | "street" | "win";
 }
 
+export interface MatchPlayerStat {
+  rank: number;
+  playerId: string;
+  nickname: string;
+  isBot?: boolean;
+  finalChips: number;
+  totalBuyIn: number;
+  netProfit: number;
+  handsPlayed: number;
+  handsWon: number;
+  isChampion: boolean;
+}
+
+export interface MatchSettlement {
+  reason: "last_survivor" | "host_ended";
+  endedAt: number;
+  handCount: number;
+  celebrate: boolean;
+  championPlayerId?: string;
+  championName?: string;
+  standings: MatchPlayerStat[];
+}
+
 export interface RoomStateView {
   roomCode: string;
   config: RoomConfig;
@@ -223,6 +246,7 @@ export interface RoomStateView {
   minRaiseTo: number;
   players: PublicPlayerView[];
   showdownResults?: ShowdownWinnerView[];
+  matchResult?: MatchSettlement;
   logs: ActionLogEntry[];
   myPlayerId: string;
   availableActions?: AvailableActions;

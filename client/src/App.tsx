@@ -503,6 +503,7 @@ function GameApp({
           rttMs={net.rttMs}
           onStartGame={(afterHand: number) => emitChecked("game:start", { afterHand })}
           onStopGame={() => emitChecked("game:stop")}
+          onEndMatch={() => emitChecked("game:end_match")}
           onSetPaused={(paused: boolean) => emitChecked("game:toggle_pause", { paused })}
           onSetAway={(away: boolean) => emitChecked("game:set_away", { away })}
           onRevealHand={(reveal: boolean) => emitChecked("game:reveal_hand", { reveal })}

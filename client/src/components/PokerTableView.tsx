@@ -16,6 +16,7 @@ import {
   Ellipsis,
   Eye,
   Film,
+  Flag,
   GripHorizontal,
   History,
   LogOut,
@@ -55,6 +56,7 @@ import {
 } from "./fx/TableFx";
 import { FX, computeTransition, dealOrder } from "./fx/timeline";
 import { LedgerModal } from "./LedgerModal";
+import { MatchSettlementModal } from "./MatchSettlementModal";
 import { NetBadge } from "./NetPanel";
 import { ReplayModal } from "./ReplayModal";
 import { SettingsModal } from "./SettingsModal";
@@ -75,6 +77,7 @@ interface PokerTableViewProps {
   rttMs: number | null;
   onStartGame: (afterHand: number) => void;
   onStopGame: () => void;
+  onEndMatch: () => void;
   onSetPaused: (paused: boolean) => void;
   onSetAway: (away: boolean) => void;
   onRevealHand: (reveal: boolean) => void;
@@ -366,6 +369,7 @@ export function PokerTableView({
   rttMs,
   onStartGame,
   onStopGame,
+  onEndMatch,
   onSetPaused,
   onSetAway,
   onRevealHand,
@@ -404,6 +408,8 @@ export function PokerTableView({
   const [showReplays, setShowReplays] = useState(false);
   const [demosList, setDemosList] = useState<HandDemoSummary[]>([]);
   const [demosLoading, setDemosLoading] = useState(false);
+  const [dismissedMatchAt, setDismissedMatchAt] = useState<number | null>(null);
+  const lastCelebratedMatchAt = useRef<number | null>(null);
   // null until the player picks one: the default then follows the screen (see effectiveMode).
   const [panelMode, setPanelMode] = useState<PanelMode | null>(() => {
     try {
@@ -789,6 +795,25 @@ export function PokerTableView({
     }
   };
 
+  const handleEndMatchClick = () => {
+    if (window.confirm("确定要手动结束本场游戏并弹出终局结算面板吗？")) {
+      onEndMatch();
+    }
+  };
+
+  useEffect(() => {
+    const m = state.matchResult;
+    if (!m) return;
+    if (m.celebrate && lastCelebratedMatchAt.current !== m.endedAt) {
+      lastCelebratedMatchAt.current = m.endedAt;
+      sfx.play("champion");
+    }
+  }, [state.matchResult]);
+
+  const showSettlement = Boolean(
+    state.matchResult && dismissedMatchAt !== state.matchResult.endedAt,
+  );
+
   // Bet amounts move in the smallest chip in play (5 at 5/10, 25 at 25/50...), like at a live
   // table; the minimum raise and all-in stay exact.
   const chipUnit = chipUnitFor(state.currentSmallBlind);
@@ -940,7 +965,9 @@ export function PokerTableView({
     );
   });
 
-  const statusText = isAway
+  const statusText = state.matchResult
+    ? "本场对局已结束，已生成终局结算"
+    : isAway
     ? me?.status === "playing"
       ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
       : "你已暂离游戏，下局暂不发牌"
@@ -1100,7 +1127,7 @@ export function PokerTableView({
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         Boolean(el?.isContentEditable);
-      if (typing || showSettings || showLedger || showReplays) return;
+      if (typing || showSettings || showLedger || showReplays || showSettlement) return;
       if (!avail || preActionExecuting || actionsLocked || isAway) return;
       const key = e.key.toLowerCase();
       const canSize = avail.canBet || avail.canRaise;
@@ -1773,16 +1800,27 @@ export function PokerTableView({
             </button>
           )}
 
-          {isHost && (state.handNumber > 0 || state.phase !== "lobby") && (
-            <button
-              type="button"
-              onClick={handleStopClick}
-              title="停止当前游戏并回到准备状态"
-              className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-500/30"
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              <span>停止游戏</span>
-            </button>
+          {isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult && (
+            <>
+              <button
+                type="button"
+                onClick={handleEndMatchClick}
+                title="手动结束本场游戏并弹出结算面板"
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-500/40 px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/30"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>结束游戏</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleStopClick}
+                title="重置全员筹码并回到准备状态"
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-500/30"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                <span>停止游戏</span>
+              </button>
+            </>
           )}
 
           <button
@@ -1927,6 +1965,9 @@ export function PokerTableView({
                   : null,
                 isHost && hasBots && canModifyBetweenHands
                   ? { key: "clear", icon: Trash2, label: "清空 Bot", run: onRemoveBots }
+                  : null,
+                isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult
+                  ? { key: "end", icon: Flag, label: "结束游戏", run: handleEndMatchClick }
                   : null,
                 isHost && (state.handNumber > 0 || state.phase !== "lobby")
                   ? { key: "stop", icon: Square, label: "停止游戏", run: handleStopClick, danger: true }
@@ -2115,12 +2156,30 @@ export function PokerTableView({
                     );
                   })}
                   {state.street === "waiting" && (
-                    <div className="absolute inset-0 flex items-center justify-center px-2 text-center text-sm font-medium text-emerald-100/85 sm:text-base">
-                      {state.players.length < 2
-                        ? "等待更多好友加入（至少 2 人可开局）..."
-                        : isHost
-                          ? "全员就绪，点击“开始第一局”"
-                          : "等待房主开始游戏..."}
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-2 text-center text-sm font-medium text-emerald-100/85 sm:text-base">
+                      {state.matchResult ? (
+                        <>
+                          <span>
+                            {state.matchResult.celebrate && state.matchResult.championName
+                              ? `本场对局已决出胜者：${state.matchResult.championName}`
+                              : "本场游戏已结束，已生成终局结算"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDismissedMatchAt(null)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/60 bg-amber-500/25 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/35"
+                          >
+                            <Flag className="h-3.5 w-3.5" />
+                            查看终局结算
+                          </button>
+                        </>
+                      ) : state.players.length < 2 ? (
+                        "等待更多好友加入（至少 2 人可开局）..."
+                      ) : isHost ? (
+                        "全员就绪，点击“开始第一局”"
+                      ) : (
+                        "等待房主开始游戏..."
+                      )}
                     </div>
                   )}
                 </div>
@@ -2294,6 +2353,17 @@ export function PokerTableView({
             setShowSettings(false);
           }}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showSettlement && state.matchResult && (
+        <MatchSettlementModal
+          settlement={state.matchResult}
+          myPlayerId={state.myPlayerId}
+          isHost={isHost}
+          onResetMatch={onStopGame}
+          onLeave={onLeave}
+          onClose={() => setDismissedMatchAt(state.matchResult!.endedAt)}
         />
       )}
     </div>

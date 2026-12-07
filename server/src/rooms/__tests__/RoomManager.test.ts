@@ -645,4 +645,120 @@ describe("RoomManager & Socket.IO Integration", () => {
     expect(revealedView.players.find((p) => p.playerId === winnerId)?.holeCards).toHaveLength(2);
     expect(revealedView.players.find((p) => p.playerId === winnerId)?.showCards).toBe(true);
   });
+
+  it("auto-concludes match with celebration when only one survivor has chips left (instead of stalling) and supports manual game:end_match without celebration", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-match-end-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+      nextHandDelayMs: 40,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+    ]);
+
+    // 1) Test manual host game:end_match mid-hand: returns uncommitted pot chips, celebrate === false
+    const cAck = await emitAck<AuthSessionAck>(p1, "room:create", {
+      nickname: "房主甲",
+      config: {
+        maxPlayers: 6,
+        startingChips: 100,
+        smallBlind: 10,
+        bigBlind: 20,
+        allowRebuy: false,
+      },
+    });
+    const code = cAck.roomCode!;
+    const j2 = await emitAck<AuthSessionAck>(p2, "room:join", {
+      roomCode: code,
+      nickname: "玩家乙",
+    });
+    const byId = new Map<string, Socket>([
+      [cAck.playerId!, p1],
+      [j2.playerId!, p2],
+    ]);
+
+    const h1 = waitForState(p1, (s) => s.handNumber === 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    await h1;
+
+    const endP = waitForState(p1, (s) => Boolean(s.matchResult));
+    expect((await emitAck<BasicAck>(p1, "game:end_match")).ok).toBe(true);
+    const manualEnded = await endP;
+    expect(manualEnded.phase).toBe("lobby");
+    expect(manualEnded.street).toBe("waiting");
+    expect(manualEnded.matchResult?.reason).toBe("host_ended");
+    expect(manualEnded.matchResult?.celebrate).toBe(false);
+    expect(manualEnded.matchResult?.standings).toHaveLength(2);
+    const totalManualChips = manualEnded.matchResult!.standings.reduce(
+      (sum, r) => sum + r.finalChips,
+      0,
+    );
+    expect(totalManualChips).toBe(200);
+
+    // Reset via game:stop clears matchResult
+    const resetP = waitForState(p1, (s) => !s.matchResult && s.handNumber === 0);
+    expect((await emitAck<BasicAck>(p1, "game:stop")).ok).toBe(true);
+    await resetP;
+
+    // 2) Test automatic last_survivor settlement when one player wins all chips (SB=50, BB=100, start=100 -> all-in on blind post or single call!)
+    expect(
+      (
+        await emitAck<BasicAck>(p1, "room:update_config", {
+          config: { smallBlind: 50, bigBlind: 100, startingChips: 100, allowRebuy: false },
+        })
+      ).ok,
+    ).toBe(true);
+
+    const startFresh = waitForState(p1, (s) => s.handNumber === 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    let cur = await startFresh;
+
+    // With 100 startingChips and 50/100 blinds, SB is already at 50 and BB is already All-in at 100,
+    // so SB just calls or waits if all-in; play until matchResult fires (retrying only if exact split pot).
+    while (!cur.matchResult) {
+      if (cur.street === "preflop" && cur.activeSeat !== null) {
+        const actor = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
+        const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq || Boolean(s.matchResult));
+        await emitAck<BasicAck>(byId.get(actor.playerId)!, "game:action", {
+          type: "call",
+          turnSeq: cur.turnSeq,
+        });
+        cur = await nextP;
+      } else {
+        const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq || Boolean(s.matchResult));
+        cur = await nextP;
+      }
+    }
+    const autoSettled = cur;
+    expect(autoSettled.phase).toBe("lobby");
+    expect(autoSettled.street).toBe("waiting");
+    expect(autoSettled.matchResult?.reason).toBe("last_survivor");
+    expect(autoSettled.matchResult?.celebrate).toBe(true);
+    expect(autoSettled.matchResult?.standings[0].finalChips).toBe(200);
+    expect(autoSettled.matchResult?.standings[0].netProfit).toBe(100);
+    expect(autoSettled.matchResult?.standings[0].isChampion).toBe(true);
+    expect(autoSettled.matchResult?.standings[1].finalChips).toBe(0);
+    expect(autoSettled.matchResult?.standings[1].netProfit).toBe(-100);
+    expect(autoSettled.matchResult?.standings[0].handsWon).toBeGreaterThanOrEqual(1);
+  }, 15000);
 });

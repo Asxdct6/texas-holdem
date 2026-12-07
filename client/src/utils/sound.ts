@@ -14,6 +14,7 @@ export type SoundName =
   | "payout"
   | "win"
   | "winOther"
+  | "champion"
   | "turn"
   | "tick"
   | "tickUrgent";
@@ -184,6 +185,19 @@ const VOICES: Record<SoundName, Voice> = {
     [587.33, 783.99, 987.77].forEach((f, i) => {
       bell(s, t + i * 0.085, f, 0.45 + k * 0.25, 0.09 + 0.06 * k);
     });
+  },
+  // Grand match champion fanfare (last survivor).
+  champion: (s, t) => {
+    const arp = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093];
+    arp.forEach((f, i) => {
+      const at = t + i * 0.07;
+      s.tone(at, { freq: f, dur: 0.7 + i * 0.07, gain: 0.14, attack: 0.006, type: "triangle" });
+      s.tone(at, { freq: f * 2, dur: 0.4, gain: 0.045, attack: 0.006 });
+    });
+    bell(s, t + 0.44, 1046.5, 1.15, 0.16);
+    bell(s, t + 0.46, 1318.51, 1.15, 0.13);
+    bell(s, t + 0.48, 1567.98, 1.2, 0.13);
+    chipRun(s, t + 0.25, 12, [0.025, 0.055], 0.65);
   },
   // Your turn: a two-note chime, clear but not harsh.
   turn: (s, t) => {

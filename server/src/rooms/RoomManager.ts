@@ -90,6 +90,8 @@ export interface RoomManagerOptions {
   turnGraceMs?: number;
   /** Delay before executing a pre-selected action, so others see the turn pass. Default 250ms. */
   preActionDelayMs?: number;
+  /** Override showdown-to-next-hand/settlement delay (ms) for deterministic tests. */
+  nextHandDelayMs?: number;
   /**
    * Where open rooms are saved, so a restart (every deploy recreates the container) does not
    * throw everyone out mid-game. Rooms are restored from it when the manager starts.
@@ -132,6 +134,7 @@ export class RoomManager {
   private cleanupInterval: NodeJS.Timeout;
   private readonly turnGraceMs: number;
   private readonly preActionDelayMs: number;
+  private readonly nextHandDelayMs: number;
   private saveTimer?: NodeJS.Timeout;
   private stopped = false;
 
@@ -142,6 +145,7 @@ export class RoomManager {
   ) {
     this.turnGraceMs = options.turnGraceMs ?? DEFAULT_TURN_GRACE_MS;
     this.preActionDelayMs = options.preActionDelayMs ?? DEFAULT_PRE_ACTION_DELAY_MS;
+    this.nextHandDelayMs = options.nextHandDelayMs ?? AUTO_NEXT_HAND_MS;
     this.cleanupInterval = setInterval(
       () => this.safely("pruneIdleRooms", () => this.pruneIdleRooms()),
       5 * 60 * 1000,
@@ -430,6 +434,22 @@ export class RoomManager {
       this.clearRoomTimers(ctx);
       ctx.table.resetGame(false);
       this.ledger.resetRoom(ctx.table.roomCode, ctx.table.getOrderedPlayers());
+      ctx.lastActivityAt = Date.now();
+      this.syncTimersAfterStateChange(ctx);
+      this.broadcastRoom(ctx);
+      return { ok: true };
+    });
+
+    this.handle<unknown>(socket, "game:end_match", (): BasicAck => {
+      const { ctx, player } = this.requireSocketContext(socket);
+      if (!player.isHost) {
+        throw new Error("只有房主可以手动结束本场游戏");
+      }
+      if (ctx.table.handNumber === 0 && ctx.table.phase === "lobby") {
+        throw new Error("牌局尚未开始");
+      }
+      this.clearRoomTimers(ctx);
+      ctx.table.concludeMatch("host_ended");
       ctx.lastActivityAt = Date.now();
       this.syncTimersAfterStateChange(ctx);
       this.broadcastRoom(ctx);
@@ -865,7 +885,7 @@ export class RoomManager {
 
     if (table.street === "showdown") {
       table.turnDeadline = null;
-      if (table.phase === "playing" && table.getEligibleCount() >= 2) {
+      if (table.phase === "playing") {
         this.scheduleNextHand(ctx);
       }
       return;
@@ -987,6 +1007,11 @@ export class RoomManager {
 
   private scheduleNextHand(ctx: RoomContext): void {
     if (ctx.nextHandTimer) clearTimeout(ctx.nextHandTimer);
+    const fastEnd =
+      !ctx.table.config.allowRebuy && ctx.table.hasSoleSurvivor();
+    const delayMs = fastEnd
+      ? Math.min(this.nextHandDelayMs, 2400)
+      : this.nextHandDelayMs;
     ctx.nextHandTimer = setTimeout(() => {
       this.safely("nextHand", () => {
         if (ctx.table.phase !== "playing" || ctx.table.street !== "showdown") {
@@ -994,9 +1019,13 @@ export class RoomManager {
         }
         this.autoRebuyBustedBots(ctx);
         if (ctx.table.getEligibleCount() < 2) {
-          ctx.table.phase = "lobby";
-          ctx.table.street = "waiting";
-          ctx.table.addLog("可用筹码玩家不足 2 人，暂停等待补码或新玩家加入", "system");
+          if (ctx.table.hasSoleSurvivor()) {
+            ctx.table.concludeMatch("last_survivor");
+          } else {
+            ctx.table.phase = "lobby";
+            ctx.table.street = "waiting";
+            ctx.table.addLog("可用筹码玩家不足 2 人，暂停等待补码或新玩家加入", "system");
+          }
           this.syncTimersAfterStateChange(ctx);
           this.broadcastRoom(ctx);
           return;
@@ -1010,7 +1039,7 @@ export class RoomManager {
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
       });
-    }, AUTO_NEXT_HAND_MS);
+    }, delayMs);
   }
 
   private autoRebuyBustedBots(ctx: RoomContext): void {

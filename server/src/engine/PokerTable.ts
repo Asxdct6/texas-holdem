@@ -4,6 +4,7 @@ import type {
   AvailableActions,
   Card,
   HandDemo,
+  MatchSettlement,
   PlayerStatus,
   PotView,
   PreAction,
@@ -118,6 +119,7 @@ export class PokerTable {
 
   public playersBySeat: Map<number, InternalPlayer> = new Map();
   public showdownResults?: ShowdownWinnerView[];
+  public matchResult?: MatchSettlement;
   public logs: ActionLogEntry[] = [];
 
   private deck: Card[] = [];
@@ -509,6 +511,7 @@ export class PokerTable {
     this.communityCards = [];
     this.pots = [];
     this.showdownResults = undefined;
+    this.matchResult = undefined;
     this.currentHighestBet = 0;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
@@ -632,6 +635,93 @@ export class PokerTable {
     ).length;
   }
 
+  public hasSoleSurvivor(): boolean {
+    const seated = this.getOrderedPlayers().filter((p) => !p.leaving);
+    const survivors = seated.filter((p) => p.chips > 0);
+    return this.handNumber > 0 && seated.length >= 2 && survivors.length === 1;
+  }
+
+  /**
+   * Concludes the entire match/session and freezes a ranked settlement snapshot.
+   * Refunds uncommitted bets when stopped mid-hand so total table chips remain conserved.
+   */
+  public concludeMatch(reason: "last_survivor" | "host_ended"): MatchSettlement {
+    const inProgress = this.isHandInProgress();
+    for (const p of this.playersBySeat.values()) {
+      if (inProgress && p.totalBetInHand > 0) {
+        p.chips += p.totalBetInHand;
+      }
+      p.currentBet = 0;
+      p.totalBetInHand = 0;
+      p.holeCards = [];
+      p.lastAction = undefined;
+      p.handName = undefined;
+      p.bestCards = undefined;
+      p.lastActedRaiseVersion = 0;
+      p.showCards = false;
+      p.preAction = undefined;
+    }
+    this.purgeLeavingPlayers();
+
+    this.phase = "lobby";
+    this.street = "waiting";
+    this.turnSeq += 1;
+    this.activeSeat = null;
+    this.turnDeadline = null;
+    this.dealerSeat = null;
+    this.sbSeat = null;
+    this.bbSeat = null;
+    this.communityCards = [];
+    this.pots = [];
+    this.showdownResults = undefined;
+    this.currentHighestBet = 0;
+    this.lastFullRaiseIncrement = this.currentBigBlind;
+    this.streetRaiseVersion = 1;
+    this.deck = [];
+    this.replayFrames = [];
+
+    for (const p of this.playersBySeat.values()) {
+      p.status = p.chips <= 0 || p.away ? "sitting_out" : "sitting";
+    }
+
+    const sorted = [...this.playersBySeat.values()].sort((a, b) => {
+      if (b.chips !== a.chips) return b.chips - a.chips;
+      const netA = a.chips - a.totalBuyIn;
+      const netB = b.chips - b.totalBuyIn;
+      if (netB !== netA) return netB - netA;
+      return b.handsWon - a.handsWon;
+    });
+    const champion = reason === "last_survivor" ? sorted[0] : undefined;
+    const settlement: MatchSettlement = {
+      reason,
+      endedAt: Date.now(),
+      handCount: this.handNumber,
+      celebrate: reason === "last_survivor",
+      championPlayerId: champion?.playerId,
+      championName: champion?.nickname,
+      standings: sorted.map((p, idx) => ({
+        rank: idx + 1,
+        playerId: p.playerId,
+        nickname: p.nickname,
+        isBot: p.isBot || undefined,
+        finalChips: p.chips,
+        totalBuyIn: p.totalBuyIn,
+        netProfit: p.chips - p.totalBuyIn,
+        handsPlayed: p.handsPlayed,
+        handsWon: p.handsWon,
+        isChampion: Boolean(champion && p.playerId === champion.playerId),
+      })),
+    };
+    this.matchResult = settlement;
+    this.addLog(
+      reason === "last_survivor" && champion
+        ? `仅剩 ${champion.nickname} 存活，本场对局结束（共 ${this.handNumber} 局）`
+        : `房主手动结束了本场游戏，已生成终局结算（共 ${this.handNumber} 局）`,
+      reason === "last_survivor" ? "win" : "system",
+    );
+    return settlement;
+  }
+
   /**
    * Starts a new hand. Accepts an optional predetermined deck (top card at index 0) for deterministic unit tests.
    */
@@ -678,12 +768,14 @@ export class PokerTable {
     this.phase = "playing";
     this.handNumber += 1;
     this.turnSeq += 1;
+    this.matchResult = undefined;
     this.recomputeCurrentBlinds();
 
     this.street = "preflop";
     this.communityCards = [];
     this.pots = [];
     this.showdownResults = undefined;
+    this.matchResult = undefined;
     this.currentHighestBet = 0;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
@@ -1576,6 +1668,7 @@ export class PokerTable {
       minRaiseTo,
       players,
       showdownResults: this.showdownResults,
+      matchResult: this.matchResult,
       logs: [...this.logs],
       myPlayerId: viewerPlayerId,
       availableActions: this.getAvailableActions(viewerPlayerId),
