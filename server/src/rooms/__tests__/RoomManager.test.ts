@@ -729,26 +729,51 @@ describe("RoomManager & Socket.IO Integration", () => {
       ).ok,
     ).toBe(true);
 
+    let latestAuto: RoomStateView | undefined;
+    const onAutoState = (s: RoomStateView) => {
+      latestAuto = s;
+    };
+    p1.on("room:state", onAutoState);
+
     const startFresh = waitForState(p1, (s) => s.handNumber === 1 && s.street === "preflop");
     expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
     let cur = await startFresh;
+
+    const waitNextAuto = (afterSeq: number): Promise<RoomStateView> =>
+      new Promise((resolve, reject) => {
+        if (latestAuto && (latestAuto.matchResult || latestAuto.turnSeq > afterSeq)) {
+          return resolve(latestAuto);
+        }
+        const t = setTimeout(() => {
+          p1.off("room:state", h);
+          reject(new Error(`Timed out after turnSeq ${afterSeq}`));
+        }, 6000);
+        const h = (s: RoomStateView) => {
+          if (s.matchResult || s.turnSeq > afterSeq) {
+            clearTimeout(t);
+            p1.off("room:state", h);
+            resolve(s);
+          }
+        };
+        p1.on("room:state", h);
+      });
 
     // With 100 startingChips and 50/100 blinds, SB is already at 50 and BB is already All-in at 100,
     // so SB just calls or waits if all-in; play until matchResult fires (retrying only if exact split pot).
     while (!cur.matchResult) {
       if (cur.street === "preflop" && cur.activeSeat !== null) {
         const actor = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
-        const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq || Boolean(s.matchResult));
+        const prevSeq = cur.turnSeq;
         await emitAck<BasicAck>(byId.get(actor.playerId)!, "game:action", {
           type: "call",
-          turnSeq: cur.turnSeq,
+          turnSeq: prevSeq,
         });
-        cur = await nextP;
+        cur = await waitNextAuto(prevSeq);
       } else {
-        const nextP = waitForState(p1, (s) => s.turnSeq > cur.turnSeq || Boolean(s.matchResult));
-        cur = await nextP;
+        cur = await waitNextAuto(cur.turnSeq);
       }
     }
+    p1.off("room:state", onAutoState);
     const autoSettled = cur;
     expect(autoSettled.phase).toBe("lobby");
     expect(autoSettled.street).toBe("waiting");
