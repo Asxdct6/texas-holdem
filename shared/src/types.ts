@@ -213,7 +213,7 @@ export interface MatchPlayerStat {
 }
 
 export interface MatchSettlement {
-  reason: "last_survivor" | "host_ended";
+  reason: "last_survivor" | "player_busted" | "host_ended";
   endedAt: number;
   handCount: number;
   celebrate: boolean;

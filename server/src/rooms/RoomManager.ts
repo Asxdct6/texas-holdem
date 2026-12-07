@@ -51,6 +51,8 @@ interface RoomContext {
   autoActTimer?: NodeJS.Timeout;
   runoutTimer?: NodeJS.Timeout;
   nextHandTimer?: NodeJS.Timeout;
+  /** Timestamp when nextHandTimer is expected to fire, so card reveals can extend short timers. */
+  nextHandAt?: number;
   /**
    * Identifies the table situation the current timers were scheduled for. Re-syncing with an
    * unchanged key is a no-op, so unrelated events (someone joins, leaves, rebuys) no longer
@@ -401,11 +403,19 @@ export class RoomManager {
         return { ok: true, code: "NOOP" };
       }
       // Reject before touching anything: a rejected start must not cancel the running hand's
-      // timers (that used to stall the table) or rebuy bots mid-hand.
+      // timers (that used to stall the table).
       if (table.isHandInProgress()) {
         throw new Error("当前牌局尚未结束");
       }
-      this.autoRebuyBustedBots(ctx);
+      const pendingSettlement = table.shouldSettleAfterHand();
+      if (pendingSettlement) {
+        this.clearRoomTimers(ctx);
+        table.concludeMatch(pendingSettlement);
+        ctx.lastActivityAt = Date.now();
+        this.syncTimersAfterStateChange(ctx);
+        this.broadcastRoom(ctx);
+        return { ok: true };
+      }
       table.startHand();
       ctx.lastActivityAt = Date.now();
       this.syncTimersAfterStateChange(ctx);
@@ -516,6 +526,12 @@ export class RoomManager {
         }
         ctx.lastActivityAt = Date.now();
         if (ctx.table.street === "showdown") {
+          if (ctx.table.phase === "playing" && ctx.nextHandTimer) {
+            const minRevealWindow = Math.min(this.nextHandDelayMs, 3500);
+            if (!ctx.nextHandAt || ctx.nextHandAt - Date.now() < minRevealWindow) {
+              this.scheduleNextHand(ctx, minRevealWindow);
+            }
+          }
           this.broadcastRoom(ctx);
         } else {
           this.emitStateTo(ctx, player.playerId);
@@ -869,9 +885,20 @@ export class RoomManager {
     const { table } = ctx;
     const activePlayerPreview =
       table.activeSeat !== null ? table.playersBySeat.get(table.activeSeat) : undefined;
+    const pendingSettlement = table.shouldSettleAfterHand();
+    const bustedHumanWaiting =
+      table.config.allowRebuy &&
+      table
+        .getOrderedPlayers()
+        .some((p) => !p.isBot && !p.leaving && p.chips <= 0);
+    const settlePausedBusted =
+      table.street === "showdown" &&
+      table.phase === "paused" &&
+      Boolean(pendingSettlement) &&
+      !bustedHumanWaiting;
     const key =
       table.street === "showdown" || table.street === "waiting"
-        ? `${table.handNumber}:${table.turnSeq}:${table.street}:${table.phase}`
+        ? `${table.handNumber}:${table.turnSeq}:${table.street}:${table.phase}:${settlePausedBusted ? pendingSettlement : "hold"}`
         : `${table.handNumber}:${table.turnSeq}:${table.street}:${activePlayerPreview?.away ? "away" : "human"}`;
     if (ctx.timerKey === key) return;
 
@@ -885,7 +912,7 @@ export class RoomManager {
 
     if (table.street === "showdown") {
       table.turnDeadline = null;
-      if (table.phase === "playing") {
+      if (table.phase === "playing" || settlePausedBusted) {
         this.scheduleNextHand(ctx);
       }
       return;
@@ -1005,58 +1032,63 @@ export class RoomManager {
     }
   }
 
-  private scheduleNextHand(ctx: RoomContext): void {
+  private scheduleNextHand(ctx: RoomContext, overrideDelayMs?: number): void {
     if (ctx.nextHandTimer) clearTimeout(ctx.nextHandTimer);
+    const bustedHumanWaiting =
+      ctx.table.config.allowRebuy &&
+      ctx.table
+        .getOrderedPlayers()
+        .some((p) => !p.isBot && !p.leaving && p.chips <= 0);
+    const preReason = ctx.table.shouldSettleAfterHand();
     const fastEnd =
-      !ctx.table.config.allowRebuy && ctx.table.hasSoleSurvivor();
-    const delayMs = fastEnd
-      ? Math.min(this.nextHandDelayMs, 2400)
+      Boolean(preReason) &&
+      (!ctx.table.config.allowRebuy || !bustedHumanWaiting);
+    const baseDelayMs = fastEnd
+      ? Math.min(this.nextHandDelayMs, 3600)
       : this.nextHandDelayMs;
+    const delayMs = overrideDelayMs ?? baseDelayMs;
+    ctx.nextHandAt = Date.now() + delayMs;
     ctx.nextHandTimer = setTimeout(() => {
       this.safely("nextHand", () => {
-        if (ctx.table.phase !== "playing" || ctx.table.street !== "showdown") {
+        ctx.nextHandAt = undefined;
+        const settleReason = ctx.table.shouldSettleAfterHand();
+        const canAutoSettlePausedBusted =
+          ctx.table.phase === "paused" && Boolean(settleReason);
+        if (
+          (ctx.table.phase !== "playing" && !canAutoSettlePausedBusted) ||
+          ctx.table.street !== "showdown"
+        ) {
           return;
         }
-        this.autoRebuyBustedBots(ctx);
+        // Whenever ANY player has busted out (chips <= 0), conclude the match and show settlement
+        if (settleReason) {
+          ctx.table.concludeMatch(settleReason);
+          this.syncTimersAfterStateChange(ctx);
+          this.broadcastRoom(ctx);
+          return;
+        }
         if (ctx.table.getEligibleCount() < 2) {
-          if (ctx.table.hasSoleSurvivor()) {
-            ctx.table.concludeMatch("last_survivor");
-          } else {
-            ctx.table.phase = "lobby";
-            ctx.table.street = "waiting";
-            ctx.table.addLog("可用筹码玩家不足 2 人，暂停等待补码或新玩家加入", "system");
-          }
+          ctx.table.phase = "lobby";
+          ctx.table.street = "waiting";
+          ctx.table.addLog("可用筹码玩家不足 2 人，暂停等待补码或新玩家加入", "system");
           this.syncTimersAfterStateChange(ctx);
           this.broadcastRoom(ctx);
           return;
         }
         try {
           ctx.table.startHand();
-        } catch {
+        } catch (err) {
           ctx.table.phase = "lobby";
           ctx.table.street = "waiting";
+          ctx.table.addLog(
+            err instanceof Error ? err.message : "无法自动开始下一局",
+            "system",
+          );
         }
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
       });
     }, delayMs);
-  }
-
-  private autoRebuyBustedBots(ctx: RoomContext): void {
-    if (!ctx.table.config.allowRebuy) return;
-    for (const p of ctx.table.getOrderedPlayers()) {
-      if (p.isBot && p.chips <= 0) {
-        const added = ctx.table.rebuy(p.playerId, ctx.table.config.startingChips);
-        this.ledger.recordBuyIn(
-          ctx.table.roomCode,
-          p.playerId,
-          p.nickname,
-          added,
-          "rebuy",
-          p.chips,
-        );
-      }
-    }
   }
 
   private clearRoomTimers(ctx: RoomContext): void {
@@ -1067,6 +1099,7 @@ export class RoomManager {
         ctx[key] = undefined;
       }
     }
+    ctx.nextHandAt = undefined;
     ctx.timerKey = undefined;
   }
 

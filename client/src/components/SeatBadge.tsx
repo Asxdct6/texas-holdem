@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Bot, Crown, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
+import { Bot, Crown, Eye, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
 import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
@@ -42,6 +42,9 @@ interface SeatBadgeProps {
   motion: SeatMotion;
   /** Your own hand in words ("一对 K · 同花听牌"), shown on your nameplate. */
   handHint?: string;
+  showHandAction?: "showdown" | "preselect" | null;
+  showHandActive?: boolean;
+  onRevealHand?: (reveal: boolean) => void;
   onKick?: (playerId: string) => void;
 }
 
@@ -64,6 +67,9 @@ export function SeatBadge({
   pendingLabel,
   motion,
   handHint,
+  showHandAction,
+  showHandActive,
+  onRevealHand,
   onKick,
 }: SeatBadgeProps) {
   if (!player) {
@@ -116,10 +122,33 @@ export function SeatBadge({
       {/* Fixed height (the tallest thing it can hold), so a seat never changes size when cards
           are dealt, folded or turned over: the table layout around it stays put. */}
       <div
-        className={`mb-1 flex items-center justify-center gap-1 ${
+        className={`relative mb-1 flex items-center justify-center gap-1 ${
           isSelf ? "h-26 sm:h-31 short:mb-0 short:h-17 tight:h-20" : "h-13 sm:h-20 short:-mb-2 short:h-13"
         }`}
       >
+        {isSelf && showHandAction && onRevealHand && (
+          <button
+            type="button"
+            disabled={showHandAction === "showdown" && Boolean(showHandActive)}
+            onClick={() =>
+              onRevealHand(showHandAction === "showdown" ? true : !showHandActive)
+            }
+            className={`hidden sm:inline-flex absolute left-full top-1/2 z-20 ml-2.5 -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-lg transition ${
+              showHandActive
+                ? "border-sky-400/60 bg-sky-500/25 text-sky-100"
+                : "border-sky-400/75 bg-sky-600/95 text-white hover:bg-sky-500"
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {showHandAction === "showdown"
+              ? showHandActive
+                ? "已亮牌"
+                : "展示手牌"
+              : showHandActive
+                ? "已预约亮牌"
+                : "结束后亮牌"}
+          </button>
+        )}
         {player.holeCards && player.holeCards.length > 0 ? (
           player.holeCards.map((c, idx) => (
             <Enter

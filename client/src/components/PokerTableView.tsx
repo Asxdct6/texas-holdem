@@ -409,6 +409,7 @@ export function PokerTableView({
   const [demosList, setDemosList] = useState<HandDemoSummary[]>([]);
   const [demosLoading, setDemosLoading] = useState(false);
   const [dismissedMatchAt, setDismissedMatchAt] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"stop_settle" | "reset_chips" | null>(null);
   const lastCelebratedMatchAt = useRef<number | null>(null);
   // null until the player picks one: the default then follows the screen (see effectiveMode).
   const [panelMode, setPanelMode] = useState<PanelMode | null>(() => {
@@ -786,19 +787,11 @@ export function PokerTableView({
   };
 
   const handleStopClick = () => {
-    if (
-      window.confirm(
-        `确定要停止当前游戏吗？牌局将回到初始等待状态，全员筹码重置为 ${state.config.startingChips}，可以重新调整设置并点击「开始第一局」。`,
-      )
-    ) {
-      onStopGame();
-    }
+    setConfirmAction("stop_settle");
   };
 
-  const handleEndMatchClick = () => {
-    if (window.confirm("确定要手动结束本场游戏并弹出终局结算面板吗？")) {
-      onEndMatch();
-    }
+  const handleResetClick = () => {
+    setConfirmAction("reset_chips");
   };
 
   useEffect(() => {
@@ -965,12 +958,22 @@ export function PokerTableView({
     );
   });
 
+  const eligibleNextCount = state.players.filter(
+    (p) =>
+      p.chips > 0 &&
+      p.status !== "sitting_out" &&
+      !p.leaving &&
+      !p.away,
+  ).length;
+
   const statusText = state.matchResult
     ? "本场对局已结束，已生成终局结算"
     : isAway
-    ? me?.status === "playing"
-      ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
-      : "你已暂离游戏，下局暂不发牌"
+    ? canModifyBetweenHands && isHost && eligibleNextCount < 2
+      ? "你已暂离游戏，当前可用玩家不足 2 人，点击「回到游戏」即可继续"
+      : me?.status === "playing"
+        ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
+        : "你已暂离游戏，下局暂不发牌"
     : preActionExecuting
       ? "轮到你了，正在执行预选操作…"
     : avail
@@ -1733,7 +1736,7 @@ export function PokerTableView({
         </div>
 
         {/* Wide screens: all buttons, on one row (the header never wraps: it would push the table) */}
-        <div className="hidden shrink-0 items-center gap-2 xl:flex short:hidden">
+        <div className="hidden shrink-0 items-center gap-1.5 2xl:gap-2 xl:flex short:hidden">
           {me && (
             <button
               type="button"
@@ -1743,7 +1746,7 @@ export function PokerTableView({
                   ? "回到游戏（恢复手动操作与下局发牌）"
                   : "暂离游戏（本局自动过牌/加码弃牌，下局暂不发牌）"
               }
-              className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold transition ${
                 isAway
                   ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
                   : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
@@ -1757,7 +1760,7 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => onRebuy(state.config.startingChips)}
-              className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-500/45 px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/30"
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-500/45 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/30"
             >
               <Plus className="h-4 w-4" />
               补码 +{state.config.startingChips}
@@ -1770,7 +1773,7 @@ export function PokerTableView({
                 type="button"
                 onClick={() => onAddBots(1)}
                 title="添加 1 个陪练 Bot"
-                className="inline-flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                className="inline-flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/40 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-200 hover:bg-cyan-500/30"
               >
                 <Bot className="h-4 w-4" />
                 <span>+Bot</span>
@@ -1780,7 +1783,7 @@ export function PokerTableView({
                   type="button"
                   onClick={() => onAddBots(emptySeatCount)}
                   title="用 Bot 填满所有空位"
-                  className="inline-flex items-center gap-1 rounded-xl bg-cyan-600/30 border border-cyan-400/45 px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-100 hover:bg-cyan-600/45"
+                  className="inline-flex items-center gap-1 rounded-xl bg-cyan-600/30 border border-cyan-400/45 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-100 hover:bg-cyan-600/45"
                 >
                   <span>填满({emptySeatCount})</span>
                 </button>
@@ -1793,7 +1796,7 @@ export function PokerTableView({
               type="button"
               onClick={onRemoveBots}
               title="清空全部 Bot"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-300 hover:bg-rose-500/20 hover:text-rose-200"
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-300 hover:bg-rose-500/20 hover:text-rose-200"
             >
               <Trash2 className="h-4 w-4" />
               <span className="hidden 2xl:inline">清空Bot</span>
@@ -1801,33 +1804,33 @@ export function PokerTableView({
           )}
 
           {isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult && (
-            <>
-              <button
-                type="button"
-                onClick={handleEndMatchClick}
-                title="手动结束本场游戏并弹出结算面板"
-                className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-500/40 px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/30"
-              >
-                <Flag className="h-3.5 w-3.5" />
-                <span>结束游戏</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleStopClick}
-                title="重置全员筹码并回到准备状态"
-                className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-500/30"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                <span>停止游戏</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={handleStopClick}
+              title="停止本场游戏并为全员弹出结算面板"
+              className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 border border-rose-500/45 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-500/30"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+              <span>停止游戏</span>
+            </button>
+          )}
+          {isHost && state.matchResult && (
+            <button
+              type="button"
+              onClick={handleResetClick}
+              title="重置全员筹码并回到准备状态"
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600/25 border border-emerald-400/50 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-600/35"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              <span>重置筹码</span>
+            </button>
           )}
 
           <button
             type="button"
             onClick={toggleFourColor}
             title="切换四色牌 / 经典双色牌"
-            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
               fourColor
                 ? "bg-indigo-600/30 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-600/40"
                 : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -1844,7 +1847,7 @@ export function PokerTableView({
             onClick={handleOpenLedger}
             title="战绩流水"
             aria-label="战绩流水"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             <History className="h-4 w-4 text-emerald-400" />
             <span className="hidden 2xl:inline">战绩流水</span>
@@ -1855,7 +1858,7 @@ export function PokerTableView({
             onClick={handleOpenReplays}
             title="Demo 回放"
             aria-label="Demo 回放"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             <Film className="h-4 w-4 text-amber-400" />
             <span className="hidden 2xl:inline">Demo回放</span>
@@ -1867,7 +1870,7 @@ export function PokerTableView({
             title="日志"
             aria-label="日志"
             aria-pressed={showLogs}
-            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
               showLogs
                 ? "bg-emerald-600 text-white"
                 : "bg-slate-800 text-slate-200 hover:bg-slate-700"
@@ -1883,7 +1886,7 @@ export function PokerTableView({
               onClick={() => setShowSettings(true)}
               title="设置"
               aria-label="设置"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
             >
               <Settings className="h-4 w-4" />
               <span className="hidden 2xl:inline">设置</span>
@@ -1896,7 +1899,7 @@ export function PokerTableView({
             type="button"
             onClick={onLeave}
             title="离开房间"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-medium text-rose-300 hover:bg-rose-500/20"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-rose-300 hover:bg-rose-500/20"
           >
             <LogOut className="h-4 w-4" />
             <span className="hidden sm:inline">离开</span>
@@ -1917,6 +1920,17 @@ export function PokerTableView({
             >
               <Coffee className="h-3.5 w-3.5" />
               {isAway ? "回到游戏" : "暂离"}
+            </button>
+          )}
+          {isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult && (
+            <button
+              type="button"
+              onClick={handleStopClick}
+              title="停止本场游戏并弹出结算面板"
+              className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-500/20 px-2 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              停止
             </button>
           )}
           {canRebuyNow && (
@@ -1967,10 +1981,10 @@ export function PokerTableView({
                   ? { key: "clear", icon: Trash2, label: "清空 Bot", run: onRemoveBots }
                   : null,
                 isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult
-                  ? { key: "end", icon: Flag, label: "结束游戏", run: handleEndMatchClick }
+                  ? { key: "stop", icon: Square, label: "停止游戏（弹出结算）", run: handleStopClick, danger: true }
                   : null,
-                isHost && (state.handNumber > 0 || state.phase !== "lobby")
-                  ? { key: "stop", icon: Square, label: "停止游戏", run: handleStopClick, danger: true }
+                isHost && state.matchResult
+                  ? { key: "reset", icon: Flag, label: "重置筹码 · 开始新一场", run: handleResetClick }
                   : null,
                 isHost && state.handNumber > 0
                   ? {
@@ -2160,9 +2174,11 @@ export function PokerTableView({
                       {state.matchResult ? (
                         <>
                           <span>
-                            {state.matchResult.celebrate && state.matchResult.championName
+                            {state.matchResult.reason === "last_survivor" && state.matchResult.championName
                               ? `本场对局已决出胜者：${state.matchResult.championName}`
-                              : "本场游戏已结束，已生成终局结算"}
+                              : state.matchResult.reason === "player_busted"
+                                ? "有玩家筹码归零出局，已生成终局结算"
+                                : "本场游戏已停止，已生成终局结算"}
                           </span>
                           <button
                             type="button"
@@ -2272,6 +2288,21 @@ export function PokerTableView({
                   handNumber={state.handNumber}
                   motion={motionFor(slot.seatIndex, slot.player?.playerId)}
                   handHint={slot.seatIndex === me?.seatIndex ? state.handHint : undefined}
+                  showHandAction={
+                    slot.seatIndex === me?.seatIndex
+                      ? canShowAtShowdown
+                        ? "showdown"
+                        : canPreSelectShow
+                          ? "preselect"
+                          : null
+                      : null
+                  }
+                  showHandActive={
+                    slot.seatIndex === me?.seatIndex ? Boolean(me?.showCards) : undefined
+                  }
+                  onRevealHand={
+                    slot.seatIndex === me?.seatIndex ? onRevealHand : undefined
+                  }
                   pendingLabel={
                     slot.player?.playerId === state.myPlayerId
                       ? pending?.label
@@ -2365,6 +2396,54 @@ export function PokerTableView({
           onLeave={onLeave}
           onClose={() => setDismissedMatchAt(state.matchResult!.endedAt)}
         />
+      )}
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-white">
+              {confirmAction === "stop_settle"
+                ? "停止游戏并生成结算"
+                : "重置筹码并回到准备状态"}
+            </h3>
+            <p className="mt-2 text-xs sm:text-sm leading-relaxed text-slate-300">
+              {confirmAction === "stop_settle"
+                ? "确定要停止当前游戏并为全员弹出结算面板吗？若牌局正在进行中将退回本局已下注筹码（可在结算面板再点「重置筹码 · 开始新一场」）。"
+                : `确定要将全员筹码重置为 ${state.config.startingChips} 并回到初始准备状态吗？`}
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = confirmAction;
+                  setConfirmAction(null);
+                  if (act === "stop_settle") onEndMatch();
+                  else onStopGame();
+                }}
+                className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-bold text-white shadow ${
+                  confirmAction === "stop_settle"
+                    ? "bg-rose-600 hover:bg-rose-500"
+                    : "bg-emerald-600 hover:bg-emerald-500"
+                }`}
+              >
+                {confirmAction === "stop_settle" ? "确定停止并结算" : "确定重置筹码"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

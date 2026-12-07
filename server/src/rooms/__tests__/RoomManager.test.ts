@@ -761,4 +761,275 @@ describe("RoomManager & Socket.IO Integration", () => {
     expect(autoSettled.matchResult?.standings[1].netProfit).toBe(-100);
     expect(autoSettled.matchResult?.standings[0].handsWon).toBeGreaterThanOrEqual(1);
   }, 15000);
+
+  it("lets host use away mode (暂离), keeps eliminated bots from blocking sole-survivor settlement under allowRebuy=true, and settles when busted loser leaves", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-sole-bots-test-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+      botDelayMs: 15,
+      preActionDelayMs: 15,
+      nextHandDelayMs: 250,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+    ]);
+
+    // Case A: allowRebuy=true (default) + 1 human + 1 bot -> eliminating bot still settles as sole survivor!
+    const cAck = await emitAck<AuthSessionAck>(p1, "room:create", {
+      nickname: "房主测试",
+      config: {
+        maxPlayers: 6,
+        startingChips: 100,
+        smallBlind: 50,
+        bigBlind: 100,
+        allowRebuy: true,
+      },
+    });
+    expect(cAck.ok).toBe(true);
+    expect((await emitAck<BasicAck>(p1, "room:add_bots", { count: 1 })).ok).toBe(true);
+
+    // Host goes away and back pre-game cleanly
+    expect((await emitAck<BasicAck>(p1, "game:set_away", { away: true })).ok).toBe(true);
+    expect((await emitAck<BasicAck>(p1, "game:set_away", { away: false })).ok).toBe(true);
+
+    let latestBotState: RoomStateView | undefined;
+    const onBotRoomState = (s: RoomStateView) => {
+      latestBotState = s;
+    };
+    p1.on("room:state", onBotRoomState);
+
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    let botState = await new Promise<RoomStateView>((resolve) => {
+      const check = () => {
+        if (latestBotState && latestBotState.handNumber >= 1) return resolve(latestBotState);
+        p1.once("room:state", () => setImmediate(check));
+      };
+      check();
+    });
+
+    const waitNextBotState = (afterSeq: number): Promise<RoomStateView> =>
+      new Promise((resolve, reject) => {
+        if (latestBotState && (latestBotState.matchResult || latestBotState.turnSeq > afterSeq)) {
+          return resolve(latestBotState);
+        }
+        const t = setTimeout(() => {
+          p1.off("room:state", h);
+          reject(new Error(`Timed out after turnSeq ${afterSeq}`));
+        }, 6000);
+        const h = (s: RoomStateView) => {
+          if (s.matchResult || s.turnSeq > afterSeq) {
+            clearTimeout(t);
+            p1.off("room:state", h);
+            resolve(s);
+          }
+        };
+        p1.on("room:state", h);
+      });
+
+    while (!botState.matchResult) {
+      if (botState.street === "preflop" && botState.activeSeat === 0 && botState.availableActions) {
+        const prevSeq = botState.turnSeq;
+        await emitAck<BasicAck>(p1, "game:action", { type: "call", turnSeq: prevSeq });
+        botState = await waitNextBotState(prevSeq);
+      } else {
+        botState = await waitNextBotState(botState.turnSeq);
+      }
+    }
+    p1.off("room:state", onBotRoomState);
+    expect(botState.matchResult.reason).toBe("last_survivor");
+    expect(botState.matchResult.celebrate).toBe(true);
+    expect(botState.matchResult.standings).toHaveLength(2);
+
+    // Case B: two humans where loser leaves immediately after busting at showdown -> remaining winner still gets settlement
+    const c2 = await emitAck<AuthSessionAck>(p2, "room:create", {
+      nickname: "房主胜者",
+      config: {
+        maxPlayers: 4,
+        startingChips: 100,
+        smallBlind: 50,
+        bigBlind: 100,
+        allowRebuy: false,
+      },
+    });
+    expect(c2.ok).toBe(true);
+
+    const p3 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p3);
+    await new Promise<void>((r) => p3.on("connect", r));
+    const j3 = await emitAck<AuthSessionAck>(p3, "room:join", {
+      roomCode: c2.roomCode!,
+      nickname: "出局即走",
+    });
+    expect(j3.ok).toBe(true);
+
+    const bySock = new Map<string, Socket>([
+      [c2.playerId!, p2],
+      [j3.playerId!, p3],
+    ]);
+
+    const sH1 = waitForState(p2, (s) => s.handNumber === 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p2, "game:start")).ok).toBe(true);
+    let cur2 = await sH1;
+
+    while (cur2.street !== "showdown" && !cur2.matchResult) {
+      if (cur2.activeSeat !== null) {
+        const actor = cur2.players.find((p) => p.seatIndex === cur2.activeSeat)!;
+        const nextP = waitForState(p2, (s) => s.turnSeq > cur2.turnSeq || s.street === "showdown" || Boolean(s.matchResult));
+        await emitAck<BasicAck>(bySock.get(actor.playerId)!, "game:action", {
+          type: "call",
+          turnSeq: cur2.turnSeq,
+        });
+        cur2 = await nextP;
+      } else {
+        cur2 = await waitForState(p2, (s) => s.turnSeq > cur2.turnSeq || s.street === "showdown" || Boolean(s.matchResult));
+      }
+    }
+
+    // If not a split pot, one player has 0 chips; make loser leave during showdown window!
+    const busted = cur2.players.find((p) => p.chips === 0);
+    const survivor = cur2.players.find((p) => p.chips > 0);
+    if (busted && survivor && !cur2.matchResult) {
+      const survivorSock = bySock.get(survivor.playerId)!;
+      let latestMatch: RoomStateView | undefined;
+      const onState = (s: RoomStateView) => {
+        if (s.matchResult) latestMatch = s;
+      };
+      survivorSock.on("room:state", onState);
+      await emitAck<BasicAck>(bySock.get(busted.playerId)!, "room:leave");
+      const settled =
+        latestMatch ?? (await waitForState(survivorSock, (s) => Boolean(s.matchResult)));
+      survivorSock.off("room:state", onState);
+      expect(settled.matchResult?.reason).toBe("last_survivor");
+      expect(settled.matchResult?.standings).toHaveLength(2);
+    }
+  }, 20000);
+
+  it("triggers settlement immediately whenever ANY single player busts out even in a 3+ player table", async () => {
+    const tmpData = mkdtempSync(path.join(tmpdir(), "holdem-any-bust-test-"));
+    const { server, io, roomManager, ledger, demos } = await createAppServer({
+      auth: false,
+      dataDir: tmpData,
+      serveClient: false,
+      botDelayMs: 15,
+      nextHandDelayMs: 50,
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}`;
+
+    const sockets: Socket[] = [];
+    cleanups.push(async () => {
+      for (const s of sockets) s.disconnect();
+      roomManager.destroy();
+      await new Promise<void>((r) => io.close(() => r()));
+      await Promise.all([ledger.flushAll(), demos.flushAll()]);
+      rmSync(tmpData, { recursive: true, force: true });
+    });
+
+    const p1 = ioc(url, { transports: ["websocket"] });
+    const p2 = ioc(url, { transports: ["websocket"] });
+    const p3 = ioc(url, { transports: ["websocket"] });
+    sockets.push(p1, p2, p3);
+    await Promise.all([
+      new Promise<void>((r) => p1.on("connect", r)),
+      new Promise<void>((r) => p2.on("connect", r)),
+      new Promise<void>((r) => p3.on("connect", r)),
+    ]);
+
+    const cAck = await emitAck<AuthSessionAck>(p1, "room:create", {
+      nickname: "一号",
+      config: {
+        maxPlayers: 6,
+        startingChips: 100,
+        smallBlind: 50,
+        bigBlind: 100,
+        allowRebuy: false,
+      },
+    });
+    const code = cAck.roomCode!;
+    const j2 = await emitAck<AuthSessionAck>(p2, "room:join", { roomCode: code, nickname: "二号" });
+    const j3 = await emitAck<AuthSessionAck>(p3, "room:join", { roomCode: code, nickname: "三号" });
+    const bySock = new Map<string, Socket>([
+      [cAck.playerId!, p1],
+      [j2.playerId!, p2],
+      [j3.playerId!, p3],
+    ]);
+
+    let latest3: RoomStateView | undefined;
+    const onState3 = (s: RoomStateView) => {
+      latest3 = s;
+    };
+    p1.on("room:state", onState3);
+
+    const start3P = waitForState(p1, (s) => s.handNumber >= 1 && s.street === "preflop");
+    expect((await emitAck<BasicAck>(p1, "game:start")).ok).toBe(true);
+    let cur = await start3P;
+
+    const waitNext3 = (afterSeq: number): Promise<RoomStateView> =>
+      new Promise((resolve, reject) => {
+        if (latest3 && (latest3.matchResult || latest3.turnSeq > afterSeq)) {
+          return resolve(latest3);
+        }
+        const t = setTimeout(() => {
+          p1.off("room:state", h);
+          reject(new Error(`Timed out after turnSeq ${afterSeq}`));
+        }, 6000);
+        const h = (s: RoomStateView) => {
+          if (s.matchResult || s.turnSeq > afterSeq) {
+            clearTimeout(t);
+            p1.off("room:state", h);
+            resolve(s);
+          }
+        };
+        p1.on("room:state", h);
+      });
+
+    // Dealer folds preflop so SB (50) and BB (100, already all-in) fight; one busts while Dealer keeps 100!
+    while (!cur.matchResult) {
+      if (cur.street === "preflop" && cur.activeSeat !== null) {
+        const actor = cur.players.find((p) => p.seatIndex === cur.activeSeat)!;
+        const prevSeq = cur.turnSeq;
+        const actionType =
+          actor.seatIndex === cur.dealerSeat
+            ? "fold"
+            : actor.currentBet < cur.currentHighestBet
+              ? "call"
+              : "check";
+        await emitAck<BasicAck>(bySock.get(actor.playerId)!, "game:action", {
+          type: actionType,
+          turnSeq: prevSeq,
+        });
+        cur = await waitNext3(prevSeq);
+      } else {
+        cur = await waitNext3(cur.turnSeq);
+      }
+    }
+    p1.off("room:state", onState3);
+
+    expect(cur.matchResult.reason).toBe("player_busted");
+    expect(cur.matchResult.celebrate).toBe(true);
+    expect(cur.matchResult.standings.some((r) => r.finalChips <= 0)).toBe(true);
+    expect(cur.matchResult.standings.filter((r) => r.finalChips > 0).length).toBe(2);
+  }, 20000);
 });

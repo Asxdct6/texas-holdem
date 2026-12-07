@@ -118,6 +118,15 @@ export class PokerTable {
   public streetRaiseVersion = 1;
 
   public playersBySeat: Map<number, InternalPlayer> = new Map();
+  public departedParticipants: Array<{
+    playerId: string;
+    nickname: string;
+    isBot: boolean;
+    finalChips: number;
+    totalBuyIn: number;
+    handsPlayed: number;
+    handsWon: number;
+  }> = [];
   public showdownResults?: ShowdownWinnerView[];
   public matchResult?: MatchSettlement;
   public logs: ActionLogEntry[] = [];
@@ -185,6 +194,9 @@ export class PokerTable {
       p.away = Boolean(p.away);
       p.showCards = Boolean(p.showCards);
     }
+    table.departedParticipants = Array.isArray(table.departedParticipants)
+      ? table.departedParticipants
+      : [];
     table.playersBySeat = new Map(players.map((p) => [p.seatIndex, p]));
     return table;
   }
@@ -405,11 +417,16 @@ export class PokerTable {
       return { wasHost, deferred: true };
     }
 
+    this.recordDepartedParticipant(player);
     this.playersBySeat.delete(player.seatIndex);
     this.addLog(`${player.nickname} 离开了房间`, "system");
 
-    // If too few players remain during lobby/showdown
-    if (this.getOrderedPlayers().length < 2 && this.street === "showdown") {
+    // If too few players remain during lobby/showdown (keep showdown alive when settlement awaits)
+    if (
+      this.getOrderedPlayers().length < 2 &&
+      this.street === "showdown" &&
+      !this.shouldSettleAfterHand()
+    ) {
       this.phase = "lobby";
       this.street = "waiting";
     }
@@ -417,10 +434,32 @@ export class PokerTable {
     return { wasHost, deferred: false };
   }
 
+  private recordDepartedParticipant(p: InternalPlayer): void {
+    if (this.handNumber <= 0 || (p.handsPlayed <= 0 && p.totalBuyIn <= 0)) {
+      return;
+    }
+    const existing = this.departedParticipants.find((d) => d.playerId === p.playerId);
+    const snapshot = {
+      playerId: p.playerId,
+      nickname: p.nickname,
+      isBot: Boolean(p.isBot),
+      finalChips: p.chips,
+      totalBuyIn: p.totalBuyIn,
+      handsPlayed: p.handsPlayed,
+      handsWon: p.handsWon,
+    };
+    if (existing) {
+      Object.assign(existing, snapshot);
+    } else {
+      this.departedParticipants.push(snapshot);
+    }
+  }
+
   /** Deletes players that left during the previous hand. Only valid between hands. */
   private purgeLeavingPlayers(): void {
     for (const p of this.getOrderedPlayers()) {
       if (p.leaving) {
+        this.recordDepartedParticipant(p);
         this.playersBySeat.delete(p.seatIndex);
       }
     }
@@ -512,6 +551,7 @@ export class PokerTable {
     this.pots = [];
     this.showdownResults = undefined;
     this.matchResult = undefined;
+    this.departedParticipants = [];
     this.currentHighestBet = 0;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
@@ -638,14 +678,36 @@ export class PokerTable {
   public hasSoleSurvivor(): boolean {
     const seated = this.getOrderedPlayers().filter((p) => !p.leaving);
     const survivors = seated.filter((p) => p.chips > 0);
-    return this.handNumber > 0 && seated.length >= 2 && survivors.length === 1;
+    const hasBustedDeparted = this.departedParticipants.some((d) => d.finalChips <= 0);
+    return (
+      this.handNumber > 0 &&
+      survivors.length === 1 &&
+      (seated.length >= 2 || hasBustedDeparted)
+    );
+  }
+
+  public hasBustedPlayer(): boolean {
+    if (this.handNumber <= 0) return false;
+    const seatedBusted = this.getOrderedPlayers().some(
+      (p) => !p.leaving && p.chips <= 0,
+    );
+    const departedBusted = this.departedParticipants.some((d) => d.finalChips <= 0);
+    return seatedBusted || departedBusted;
+  }
+
+  public shouldSettleAfterHand(): "last_survivor" | "player_busted" | null {
+    if (this.hasSoleSurvivor()) return "last_survivor";
+    if (this.hasBustedPlayer()) return "player_busted";
+    return null;
   }
 
   /**
    * Concludes the entire match/session and freezes a ranked settlement snapshot.
    * Refunds uncommitted bets when stopped mid-hand so total table chips remain conserved.
    */
-  public concludeMatch(reason: "last_survivor" | "host_ended"): MatchSettlement {
+  public concludeMatch(
+    reason: "last_survivor" | "player_busted" | "host_ended",
+  ): MatchSettlement {
     const inProgress = this.isHandInProgress();
     for (const p of this.playersBySeat.values()) {
       if (inProgress && p.totalBetInHand > 0) {
@@ -684,19 +746,52 @@ export class PokerTable {
       p.status = p.chips <= 0 || p.away ? "sitting_out" : "sitting";
     }
 
-    const sorted = [...this.playersBySeat.values()].sort((a, b) => {
-      if (b.chips !== a.chips) return b.chips - a.chips;
-      const netA = a.chips - a.totalBuyIn;
-      const netB = b.chips - b.totalBuyIn;
+    const activeIds = new Set<string>();
+    const entries: Array<{
+      playerId: string;
+      nickname: string;
+      isBot: boolean;
+      finalChips: number;
+      totalBuyIn: number;
+      handsPlayed: number;
+      handsWon: number;
+    }> = [];
+    for (const p of this.playersBySeat.values()) {
+      activeIds.add(p.playerId);
+      entries.push({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        isBot: Boolean(p.isBot),
+        finalChips: p.chips,
+        totalBuyIn: p.totalBuyIn,
+        handsPlayed: p.handsPlayed,
+        handsWon: p.handsWon,
+      });
+    }
+    for (const d of this.departedParticipants) {
+      if (!activeIds.has(d.playerId)) {
+        entries.push({ ...d });
+      }
+    }
+
+    const sorted = entries.sort((a, b) => {
+      if (b.finalChips !== a.finalChips) return b.finalChips - a.finalChips;
+      const netA = a.finalChips - a.totalBuyIn;
+      const netB = b.finalChips - b.totalBuyIn;
       if (netB !== netA) return netB - netA;
       return b.handsWon - a.handsWon;
     });
-    const champion = reason === "last_survivor" ? sorted[0] : undefined;
+    const isBustedWin = reason === "last_survivor" || reason === "player_busted";
+    const champion = isBustedWin ? sorted[0] : undefined;
+    const bustedNames = sorted
+      .filter((p) => p.finalChips <= 0)
+      .map((p) => p.nickname)
+      .join("、");
     const settlement: MatchSettlement = {
       reason,
       endedAt: Date.now(),
       handCount: this.handNumber,
-      celebrate: reason === "last_survivor",
+      celebrate: isBustedWin,
       championPlayerId: champion?.playerId,
       championName: champion?.nickname,
       standings: sorted.map((p, idx) => ({
@@ -704,9 +799,9 @@ export class PokerTable {
         playerId: p.playerId,
         nickname: p.nickname,
         isBot: p.isBot || undefined,
-        finalChips: p.chips,
+        finalChips: p.finalChips,
         totalBuyIn: p.totalBuyIn,
-        netProfit: p.chips - p.totalBuyIn,
+        netProfit: p.finalChips - p.totalBuyIn,
         handsPlayed: p.handsPlayed,
         handsWon: p.handsWon,
         isChampion: Boolean(champion && p.playerId === champion.playerId),
@@ -716,8 +811,10 @@ export class PokerTable {
     this.addLog(
       reason === "last_survivor" && champion
         ? `仅剩 ${champion.nickname} 存活，本场对局结束（共 ${this.handNumber} 局）`
-        : `房主手动结束了本场游戏，已生成终局结算（共 ${this.handNumber} 局）`,
-      reason === "last_survivor" ? "win" : "system",
+        : reason === "player_busted"
+          ? `${bustedNames || "有玩家"} 筹码归零出局，本场对局结束，已生成终局结算（共 ${this.handNumber} 局）`
+          : `房主停止了本场游戏，已生成终局结算（共 ${this.handNumber} 局）`,
+      isBustedWin ? "win" : "system",
     );
     return settlement;
   }
@@ -776,6 +873,7 @@ export class PokerTable {
     this.pots = [];
     this.showdownResults = undefined;
     this.matchResult = undefined;
+    this.departedParticipants = [];
     this.currentHighestBet = 0;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
