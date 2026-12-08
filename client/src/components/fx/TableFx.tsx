@@ -81,11 +81,12 @@ export function logSeq(id: string): number {
 }
 
 function bubbleTone(text: string): string {
-  if (text.startsWith("All-in")) return "border-rose-400/70 bg-rose-600 text-white";
-  if (text.startsWith("弃牌")) return "border-slate-500/70 bg-slate-700 text-slate-100";
-  if (text.startsWith("过牌")) return "border-sky-300/70 bg-sky-600 text-white";
-  if (text.startsWith("跟注")) return "border-emerald-300/70 bg-emerald-600 text-white";
-  return "border-amber-200/80 bg-amber-500 text-slate-950"; // bet / raise
+  // Same colours as the action buttons: fold dark, check light, call mint, bet/raise amber.
+  if (text.startsWith("All-in")) return "bg-rose-800 text-rose-50";
+  if (text.startsWith("弃牌")) return "bg-slate-700 text-slate-200";
+  if (text.startsWith("过牌")) return "bg-slate-200 text-nb-ink";
+  if (text.startsWith("跟注")) return "bg-emerald-400 text-nb-ink";
+  return "bg-amber-400 text-nb-ink"; // bet / raise
 }
 
 /** Turns a log line like "老王 跟注 All-in (900)" into the bubble text for 老王. */
@@ -347,7 +348,7 @@ export function TableFx({
         return (
           <div
             key={b.id}
-            className={`fx-bubble absolute whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs sm:text-sm font-bold shadow-lg ${b.tone}`}
+            className={`fx-bubble nb-sm absolute whitespace-nowrap rounded-md px-2 py-0.5 text-xs sm:text-sm font-bold ${b.tone}`}
             // Bubble hangs above the seat; near the top edge it overlaps the (empty) card area instead.
             style={{ left: g.center.x, top: Math.max(30, g.center.y - g.height / 2 - 4) }}
           >

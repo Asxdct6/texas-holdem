@@ -179,9 +179,9 @@ export function PlayingCard({
   if (faceDown || !card) {
     return (
       <div
-        className={`${sizeCls} relative select-none border-2 border-indigo-300/60 bg-gradient-to-br from-indigo-700 via-blue-900 to-slate-950 shadow-lg flex items-center justify-center overflow-hidden`}
+        className={`${sizeCls} nb-sm relative select-none bg-[oklch(35%_0.065_28)] flex items-center justify-center overflow-hidden`}
       >
-        <div className="w-[78%] h-[80%] rounded border border-amber-300/40 bg-[radial-gradient(#a5b4fc_1.2px,transparent_1.2px)] [background-size:6px_6px] opacity-90" />
+        <div className="w-[76%] h-[80%] rounded-sm border border-nb-paper/25 bg-[repeating-linear-gradient(45deg,oklch(95%_0.013_85/0.10)_0_2px,transparent_2px_6px)]" />
       </div>
     );
   }
@@ -195,12 +195,8 @@ export function PlayingCard({
   return (
     <div
       style={{ color: meta.hex, transitionDelay: `${emphasisDelayMs}ms` }}
-      className={`${sizeCls} bg-white relative select-none border-2 transition-[translate,opacity,filter,box-shadow,border-color] duration-300 ${
-        highlight
-          ? "border-amber-400 ring-3 ring-amber-400/80 -translate-y-1.5 shadow-[0_0_18px_rgba(251,191,36,0.55)]"
-          : isAce
-            ? "border-slate-300 shadow-2xl"
-            : "border-slate-200 shadow-xl"
+      className={`${sizeCls} nb-sm bg-nb-paper relative select-none transition-[translate,opacity,filter,box-shadow,border-color] duration-300 ${
+        highlight ? "ring-3 ring-amber-400 -translate-y-1.5" : ""
       } ${dimmed ? "opacity-45 brightness-75 saturate-50" : ""} flex flex-col justify-between p-2 font-black leading-none overflow-hidden`}
     >
       {/* Subtle decorative inner frame for Aces */}

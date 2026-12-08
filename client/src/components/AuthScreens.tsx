@@ -9,7 +9,7 @@ const primaryButton =
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#064e3b_0%,_#020617_60%)] p-4">
+    <div className="flex min-h-full items-center justify-center bg-transparent p-4">
       <div className="w-full max-w-sm rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
         <div className="mb-5 text-center">
           <div className="mx-auto mb-2 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-2xl font-bold text-emerald-400">

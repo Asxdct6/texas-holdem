@@ -94,10 +94,10 @@ export function SeatBadge({
   const winGlowClass = !isWinner
     ? ""
     : wonBB >= 25
-      ? "winner-glow-big border-amber-200 bg-gradient-to-b from-amber-500/35 via-emerald-950/90 to-emerald-950/95 ring-2 ring-amber-300"
+      ? "winner-glow-big border-amber-300 bg-[color-mix(in_oklab,var(--color-amber-400)_24%,var(--color-slate-900))]"
       : wonBB >= 8
-        ? "winner-glow border-amber-300 bg-gradient-to-b from-amber-500/25 via-emerald-950/90 to-emerald-950/95 ring-2 ring-amber-300/80"
-        : "winner-glow-soft border-emerald-400 bg-emerald-950/90 ring-2 ring-emerald-400/75";
+        ? "winner-glow border-amber-400 bg-[color-mix(in_oklab,var(--color-amber-400)_15%,var(--color-slate-900))]"
+        : "winner-glow-soft border-amber-400 bg-slate-900";
 
   const dealStyle = (idx: number): CSSProperties | undefined =>
     motion.dealFrom
@@ -184,20 +184,20 @@ export function SeatBadge({
           compact && !isSelf
             ? "w-24 sm:w-36 short:w-24 px-2 py-1.5"
             : "w-30 sm:w-44 short:w-28 px-3 py-2 short:px-2 short:py-1.5"
-        } rounded-2xl border-2 shadow-xl backdrop-blur-md transition duration-300 ${onSelect ? "cursor-pointer" : ""} ${
+        } nb rounded-lg transition-[background-color,border-color,box-shadow] duration-300 ${onSelect ? "cursor-pointer" : ""} ${
           isActive
-            ? "border-amber-400 bg-slate-900/95 active-turn-glow"
+            ? "border-amber-400 bg-slate-900 active-turn-glow"
             : isWinner
               ? winGlowClass
               : isSelf
-                ? "border-sky-400/70 bg-slate-900/92"
-                : "border-slate-700/90 bg-slate-900/90"
+                ? "border-nb-paper/85 bg-slate-900"
+                : "bg-slate-900"
         }`}
       >
         {isWinner && (
           <span
             style={{ animationDelay: `${motion.emphasisDelay}ms` }}
-            className={`fx-fade-up absolute left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-400 to-yellow-300 font-extrabold text-slate-950 shadow-lg ${
+            className={`fx-fade-up nb-sm absolute left-1/2 z-10 inline-flex -translate-x-1/2 -rotate-2 items-center gap-1 whitespace-nowrap rounded-md bg-amber-400 font-extrabold text-nb-ink ${
               wonBB >= 25
                 ? "-top-3.5 px-2.5 py-0.5 text-xs sm:text-sm"
                 : "-top-3 px-2 py-0.5 text-[10px] sm:text-xs"
