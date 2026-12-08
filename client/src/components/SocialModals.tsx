@@ -28,8 +28,10 @@ export function AvatarDot({
 }
 
 const feltPreview = (color: PlayerColor | undefined): CSSProperties => {
-  const [c, m, e] = colorStyle(color).felt;
-  return { background: `radial-gradient(ellipse at center, ${c} 0%, ${m} 58%, ${e} 100%)` };
+  const [c, m] = colorStyle(color).felt;
+  return {
+    background: `color-mix(in oklab, color-mix(in oklab, ${c} 40%, ${m}) 72%, var(--color-slate-800))`,
+  };
 };
 
 /** Avatar and colour of a personal account. */
@@ -61,14 +63,14 @@ export function ProfileModal({
     <Modal title="头像与颜色" onClose={onClose}>
       {error && <p className="mb-3 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>}
       <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <div className="relative rounded-2xl border-2 border-slate-700 bg-slate-900 px-4 py-2">
+        <div className="nb relative rounded-lg bg-slate-900 px-4 py-2">
           <span className="absolute -left-2.5 -top-2.5">
             <AvatarDot name={user.name} avatar={avatar} color={color} />
           </span>
           <div className="pl-3 text-sm font-bold text-white">{user.name}</div>
           <div className="pl-3 font-mono text-sm font-extrabold text-amber-300">1000</div>
         </div>
-        <div className="h-14 flex-1 rounded-[999px] border-4 border-[#3d2417] transition-all" style={feltPreview(color)} />
+        <div className="h-14 flex-1 rounded-[999px] border-[3px] border-nb-ink outline-2 outline-[oklch(23%_0.012_55)] transition-all" style={feltPreview(color)} />
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
         头像显示在你的名牌左上角。谁的筹码最多，桌布就换成谁的颜色（换成柔和的同色系，不会太抢眼）。
@@ -111,7 +113,7 @@ export function ProfileModal({
               type="button"
               onClick={() => setColor(c === "emerald" ? undefined : c)}
               className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[11px] ${
-                picked ? "bg-slate-700 text-white ring-2 ring-white/70" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                picked ? "nb-sm bg-slate-700 text-white" : "border-2 border-transparent bg-slate-800 text-slate-300 hover:bg-slate-700"
               }`}
             >
               <span className="flex h-6 w-full overflow-hidden rounded-md">
@@ -132,7 +134,7 @@ export function ProfileModal({
           type="button"
           disabled={busy}
           onClick={save}
-          className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+          className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
         >
           {busy ? "保存中…" : "保存"}
         </button>
@@ -197,8 +199,8 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                   key={s.id}
                   type="button"
                   onClick={() => setShownId(s.id)}
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${
-                    s.id === season.id ? "bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/60" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  className={`shrink-0 rounded-md px-3 py-1 text-xs font-semibold ${
+                    s.id === season.id ? "nb-sm bg-amber-400 text-nb-ink" : "border-2 border-transparent bg-slate-800 text-slate-300 hover:bg-slate-700"
                   }`}
                 >
                   {s.name}
@@ -302,7 +304,7 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                   type="button"
                   disabled={busy}
                   onClick={startNext}
-                  className="shrink-0 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                  className="nb-sm nb-press shrink-0 rounded-md bg-amber-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-amber-300 disabled:opacity-50"
                 >
                   开启新赛季
                 </button>

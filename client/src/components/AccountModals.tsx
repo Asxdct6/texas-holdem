@@ -19,7 +19,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       aria-label={title}
     >
       <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b-2 border-nb-ink px-5 py-3.5">
           <h2 className="text-base font-semibold text-white">{title}</h2>
           <button
             type="button"
@@ -63,7 +63,7 @@ export function ChangePasswordModal({ user, onClose }: { user: AuthUser; onClose
       {done ? (
         <div className="space-y-4">
           <p className="text-emerald-300">密码已修改。其他设备上的登录已退出，下次用新密码登录。</p>
-          <button type="button" onClick={onClose} className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white">
+          <button type="button" onClick={onClose} className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink">
             好的
           </button>
         </div>
@@ -90,7 +90,7 @@ export function ChangePasswordModal({ user, onClose }: { user: AuthUser; onClose
             <button type="button" onClick={onClose} className="rounded-lg bg-slate-800 px-4 py-2 text-slate-300 hover:bg-slate-700">
               取消
             </button>
-            <button type="submit" disabled={busy} className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+            <button type="submit" disabled={busy} className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50">
               {busy ? "保存中…" : "保存"}
             </button>
           </div>
@@ -116,7 +116,7 @@ function LinkBox({ url, note }: { url: string; note: string }) {
               setTimeout(() => setCopied(false), 1800);
             }
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md nb-sm nb-press bg-emerald-400 px-2.5 py-1 text-xs font-bold text-nb-ink hover:bg-emerald-300"
         >
           <Copy className="h-3.5 w-3.5" />
           {copied ? "已复制" : "复制"}
@@ -194,7 +194,7 @@ export function AdminPanel({ me, onClose }: { me: AuthUser; onClose: () => void 
             type="button"
             disabled={busy}
             onClick={newInvite}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md nb-sm nb-press bg-emerald-400 px-3.5 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
           >
             <Link2 className="h-4 w-4" />
             生成邀请链接
@@ -395,7 +395,7 @@ function SharedEntrances({
                     placeholder="新密码（至少 8 位）" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
                     className={smallInput} />
                   <button type="submit" disabled={busy}
-                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+                    className="shrink-0 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50">
                     保存
                   </button>
                 </form>
@@ -411,7 +411,7 @@ function SharedEntrances({
         <input type="text" required minLength={8} maxLength={128} autoComplete="off" aria-label="公共账号密码"
           placeholder="密码（至少 8 位）" value={password} onChange={(e) => setPassword(e.target.value)} className={smallInput} />
         <button type="submit" disabled={busy}
-          className="col-span-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+          className="col-span-2 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50">
           新建公共账号
         </button>
       </form>

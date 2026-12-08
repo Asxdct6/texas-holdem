@@ -478,7 +478,7 @@ export function Lobby({
                           <button
                             type="submit"
                             disabled={connecting}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                            className="nb-sm nb-press rounded-md bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
                           >
                             确认
                           </button>
@@ -563,7 +563,7 @@ export function Lobby({
                       onClick={() => setMaxPlayers(n)}
                       className={`rounded-lg py-1.5 font-semibold transition ${
                         maxPlayers === n
-                          ? "bg-emerald-600 text-white shadow"
+                          ? "nb-sm bg-emerald-400 text-nb-ink"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >

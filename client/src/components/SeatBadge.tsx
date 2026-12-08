@@ -199,8 +199,8 @@ export function SeatBadge({
             style={{ animationDelay: `${motion.emphasisDelay}ms` }}
             className={`fx-fade-up nb-sm absolute left-1/2 z-10 inline-flex -translate-x-1/2 -rotate-2 items-center gap-1 whitespace-nowrap rounded-md bg-amber-400 font-extrabold text-nb-ink ${
               wonBB >= 25
-                ? "-top-3.5 px-2.5 py-0.5 text-xs sm:text-sm"
-                : "-top-3 px-2 py-0.5 text-[10px] sm:text-xs"
+                ? "-top-[19px] px-2 py-px text-xs sm:text-[13px]"
+                : "-top-4 px-1.5 py-px text-[10px] sm:text-[11px]"
             }`}
           >
             <Trophy className={wonBB >= 25 ? "h-3.5 w-3.5" : "h-3 w-3"} />
@@ -220,7 +220,7 @@ export function SeatBadge({
         {!isWinner && isSelf && handHint && !player.handName && !isFolded && (
           <span
             key={handHint}
-            className="fx-fade-up absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-400/60 bg-emerald-950/95 px-2 py-0.5 text-[10px] font-bold text-emerald-200 shadow-lg sm:text-xs"
+            className="fx-fade-up nb-sm absolute -top-4 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-emerald-950 px-1.5 py-px text-[10px] font-bold text-emerald-200 sm:text-[11px]"
           >
             {handHint}
           </span>

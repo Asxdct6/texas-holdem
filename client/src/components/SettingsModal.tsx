@@ -67,7 +67,7 @@ export function SettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
       <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b-2 border-nb-ink px-5 py-3.5">
           <h2 className="text-base font-semibold text-white">房间规则设置</h2>
           <button
             onClick={onClose}
@@ -94,7 +94,7 @@ export function SettingsModal({
                   onClick={() => setMaxPlayers(n)}
                   className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                     maxPlayers === n
-                      ? "bg-emerald-600 text-white shadow"
+                      ? "nb-sm bg-emerald-400 text-nb-ink"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                   }`}
                 >
@@ -114,7 +114,7 @@ export function SettingsModal({
                   onClick={() => setEndAfterBusts(n)}
                   className={`min-w-10 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
                     effectiveBusts === n
-                      ? "bg-emerald-600 text-white shadow"
+                      ? "nb-sm bg-emerald-400 text-nb-ink"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                   }`}
                 >
@@ -245,7 +245,7 @@ export function SettingsModal({
                     onClick={() => setPasswordMode(m)}
                     className={`rounded px-2 py-0.5 ${
                       passwordMode === m
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-emerald-400 text-nb-ink"
                         : "bg-slate-800 text-slate-400"
                     }`}
                   >
@@ -269,14 +269,14 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg bg-slate-800 px-4 py-2 text-slate-300 hover:bg-slate-700"
+              className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 font-semibold text-slate-300 hover:bg-slate-700"
             >
               取消
             </button>
             <button
               type="submit"
               disabled={!canEdit}
-              className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+              className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-40"
             >
               保存设置
             </button>
