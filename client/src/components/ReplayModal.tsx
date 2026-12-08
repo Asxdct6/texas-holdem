@@ -219,7 +219,7 @@ export function ReplayModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4 backdrop-blur-xs">
       <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-nb-ink px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2.5">
             {activeDemo ? (
               <button
@@ -256,7 +256,7 @@ export function ReplayModal({
               <button
                 type="button"
                 onClick={() => triggerDemoDownload(activeDemo)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                className="inline-flex items-center gap-1.5 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300"
               >
                 <Download className="h-3.5 w-3.5" />
                 下载本地
@@ -384,7 +384,7 @@ export function ReplayModal({
                       </div>
                     )}
                     <div
-                      className={`w-24 sm:w-30 rounded-xl border px-2 py-1 text-[11px] shadow-lg backdrop-blur-md ${
+                      className={`w-24 sm:w-30 rounded-lg border-2 px-2 py-1 text-[11px] shadow-sm ${
                         isWinner
                           ? "border-emerald-400 bg-emerald-950/90"
                           : isActive
@@ -489,7 +489,7 @@ export function ReplayModal({
                       setPlaying((p) => !p);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                  className="inline-flex items-center gap-1.5 rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 text-xs font-bold text-nb-ink hover:bg-emerald-300"
                 >
                   {playing ? (
                     <>
@@ -586,7 +586,7 @@ export function ReplayModal({
                         type="button"
                         disabled={loadingDemoId === d.id}
                         onClick={() => handleOpenDemo(d.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                         回放

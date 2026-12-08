@@ -96,12 +96,12 @@ export function SoundButton({ s }: { s: SoundSettings }) {
         aria-label="音效与音量"
         aria-expanded={open}
         title="音效与音量"
-        className={`rounded-xl p-2 text-slate-300 hover:bg-slate-700 ${open ? "bg-slate-700" : "bg-slate-800"}`}
+        className={`nb-sm nb-press rounded-md p-1.5 text-slate-300 hover:bg-slate-700 ${open ? "bg-slate-700" : "bg-slate-800"}`}
       >
         <VolumeIcon s={s} className="h-4 w-4" />
       </button>
       {open && (
-        <div className="fx-fade-up absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl">
+        <div className="fx-fade-up absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border-2 border-nb-ink bg-slate-900 p-3 shadow-2xl">
           <div className="mb-2 text-xs font-semibold text-slate-300">音效音量</div>
           <VolumeSlider s={s} />
         </div>

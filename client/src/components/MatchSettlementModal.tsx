@@ -20,7 +20,7 @@ const CONFETTI_PIECES = Array.from({ length: 24 }, (_, i) => {
   const dur = 1600 + (i % 5) * 260;
   const colors = [
     "bg-amber-300",
-    "bg-yellow-200",
+    "bg-slate-200",
     "bg-emerald-300",
     "bg-amber-400",
     "bg-sky-300",
@@ -97,10 +97,8 @@ export function MatchSettlementModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
       <div
-        className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
-          celebrate
-            ? "fx-champion-pop border-amber-400/70 bg-gradient-to-b from-amber-950/55 via-slate-900 to-slate-950 shadow-[0_0_60px_rgba(251,191,36,0.28)]"
-            : "border-slate-700 bg-slate-900"
+        className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border-2 border-nb-ink bg-slate-900 ${
+          celebrate ? "fx-champion-pop shadow-[6px_6px_0_var(--color-amber-400)]" : "shadow-[6px_6px_0_var(--nb-ink)]"
         }`}
       >
         {/* Confetti overlay ONLY when automatic bust / sole-survivor end */}
@@ -110,8 +108,8 @@ export function MatchSettlementModal({
               <span
                 key={idx}
                 className={`fx-confetti absolute top-2 ${
-                  c.circle ? "h-2.5 w-2.5 rounded-full" : "h-3 w-1.5 rounded-[2px]"
-                } ${c.color} shadow-[0_0_8px_rgba(251,191,36,0.65)]`}
+                  c.circle ? "h-2.5 w-2.5 rounded-full" : "h-3.5 w-2 rounded-[1px]"
+                } ${c.color} border border-nb-ink`}
                 style={
                   {
                     left: `${c.left}%`,
@@ -129,17 +127,15 @@ export function MatchSettlementModal({
 
         {/* Header */}
         <div
-          className={`relative z-20 flex items-center justify-between gap-2 border-b px-4 py-3 sm:px-5 sm:py-4 ${
-            celebrate ? "border-amber-400/30" : "border-slate-800"
-          }`}
+          className="relative z-20 flex items-center justify-between gap-2 border-b-2 border-nb-ink px-4 py-3 sm:px-5 sm:py-4"
         >
           <div className="flex min-w-0 items-center gap-3">
             {celebrate ? (
-              <div className="winner-glow flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-400 to-yellow-300 text-slate-950 shadow-lg">
+              <div className="nb-sm flex h-11 w-11 shrink-0 -rotate-3 items-center justify-center rounded-lg bg-amber-400 text-nb-ink">
                 <Trophy className="h-6 w-6" />
               </div>
             ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-300">
+              <div className="nb-sm flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300">
                 <Flag className="h-5 w-5" />
               </div>
             )}
@@ -179,11 +175,11 @@ export function MatchSettlementModal({
               {primaryWinner && (
                 <div
                   data-settlement-spotlight="winner"
-                  className="rounded-2xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-emerald-900/25 to-slate-950/90 px-4 py-3 shadow-[0_0_24px_rgba(251,191,36,0.18)]"
+                  className="nb rounded-lg border-amber-400 bg-slate-800 px-4 py-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200">
-                      <Crown className="h-3.5 w-3.5 text-amber-300" />
+                    <span className="nb-sm inline-flex -rotate-2 items-center gap-1.5 rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold text-nb-ink">
+                      <Crown className="h-3.5 w-3.5" />
                       本场胜者
                     </span>
                     <span className="font-mono text-xs text-amber-200/80">
@@ -191,7 +187,7 @@ export function MatchSettlementModal({
                     </span>
                   </div>
                   <div className="mt-2 flex items-baseline justify-between gap-2">
-                    <div className="truncate text-base font-extrabold text-amber-100">
+                    <div className="truncate text-base font-extrabold text-white">
                       {winners.length > 1
                         ? winners.map((w) => w.nickname).join("、")
                         : primaryWinner.nickname}
@@ -215,10 +211,10 @@ export function MatchSettlementModal({
               {losers.length > 0 && (
                 <div
                   data-settlement-spotlight="loser"
-                  className="rounded-2xl border-2 border-rose-500/85 bg-gradient-to-br from-rose-600/35 via-rose-950/85 to-slate-950 px-4 py-3 shadow-[0_0_32px_rgba(244,63,94,0.38)] ring-1 ring-inset ring-rose-400/40"
+                  className="nb rounded-lg border-rose-400 bg-rose-950 px-4 py-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-black text-white shadow">
+                    <span className="nb-sm inline-flex rotate-1 items-center gap-1.5 rounded-md bg-rose-700 px-2 py-0.5 text-[11px] font-black text-rose-50">
                       <span>🚻</span>
                       {multiOut
                         ? `淘汰出局 · ${outOrder.length} 人`
@@ -269,9 +265,9 @@ export function MatchSettlementModal({
 
           {/* Rankings Table */}
           <div className="relative p-3 sm:p-5">
-            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
+            <div className="overflow-x-auto rounded-lg border-2 border-nb-ink bg-slate-950/60">
               <table className="w-full text-left text-xs sm:text-sm [&_td]:px-2 [&_td]:py-2 sm:[&_td]:px-3 sm:[&_td]:py-2.5 [&_th]:px-2 [&_th]:py-2 [&_th]:whitespace-nowrap sm:[&_th]:px-3 sm:[&_th]:py-2.5">
-                <thead className="bg-slate-800/80 text-slate-300">
+                <thead className="border-b-2 border-nb-ink bg-slate-800 text-slate-300">
                   <tr>
                     <th>排名</th>
                     <th>玩家</th>
@@ -305,9 +301,9 @@ export function MatchSettlementModal({
                         data-settlement-role={loseRow ? "loser" : winRow ? "winner" : "normal"}
                         className={
                           loseRow
-                            ? "border-l-4 border-l-rose-500 bg-gradient-to-r from-rose-600/35 via-rose-950/55 to-rose-950/20 ring-1 ring-inset ring-rose-500/45"
+                            ? "border-l-4 border-l-rose-400 bg-rose-950/70"
                             : winRow
-                              ? "border-l-4 border-l-amber-400 bg-gradient-to-r from-amber-500/20 via-emerald-500/10 to-transparent"
+                              ? "border-l-4 border-l-amber-400 bg-amber-400/10"
                               : isMe
                                 ? "bg-sky-500/10"
                                 : "hover:bg-slate-800/35"
@@ -337,7 +333,7 @@ export function MatchSettlementModal({
                             {winRow && (
                               <span
                                 title="胜者"
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-400/25 border border-amber-300/50 px-1 py-0.5 text-[10px] font-extrabold text-amber-200 sm:px-1.5"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-amber-400 px-1 py-0.5 text-[10px] font-extrabold text-nb-ink sm:px-1.5"
                               >
                                 👑<span className="hidden sm:inline"> 胜者</span>
                               </span>
@@ -345,7 +341,7 @@ export function MatchSettlementModal({
                             {loseRow && (
                               <span
                                 title={row.finalChips <= 0 ? "败者·出局" : "败者·垫底"}
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-600 px-1 py-0.5 text-[10px] font-black text-white shadow-sm sm:px-1.5"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-rose-700 px-1 py-0.5 text-[10px] font-black text-rose-50 sm:px-1.5"
                               >
                                 🚻
                                 <span className="hidden sm:inline">
@@ -405,9 +401,7 @@ export function MatchSettlementModal({
                   return (
                     <div
                       key={h.key}
-                      className={`rounded-xl border px-2.5 py-2 ${
-                        mine ? "border-sky-400/50 bg-sky-500/10" : "border-slate-700/80 bg-slate-800/45"
-                      }`}
+                      className={`nb-sm rounded-md px-2.5 py-2 ${mine ? "border-sky-300 bg-sky-950" : "bg-slate-800"}`}
                     >
                       <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400">
                         <span className="text-base leading-none">{meta.emoji}</span>
@@ -429,11 +423,11 @@ export function MatchSettlementModal({
         </div>
 
         {/* Footer */}
-        <div className="relative z-20 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 bg-slate-900/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
+        <div className="relative z-20 flex flex-wrap items-center justify-end gap-2 border-t-2 border-nb-ink bg-slate-900 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-200 hover:bg-slate-700"
           >
             关闭
           </button>
@@ -441,7 +435,7 @@ export function MatchSettlementModal({
             <button
               type="button"
               onClick={onResetMatch}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow hover:bg-emerald-500"
+              className="nb-sm nb-press inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-2 text-xs sm:text-sm font-bold text-nb-ink hover:bg-emerald-300"
             >
               <RotateCcw className="h-4 w-4" />
               重置筹码 · 开始新一场
@@ -450,7 +444,7 @@ export function MatchSettlementModal({
             <button
               type="button"
               onClick={onLeave}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/80 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-rose-500"
+              className="nb-sm nb-press inline-flex items-center gap-1.5 rounded-md bg-rose-800 px-4 py-2 text-xs sm:text-sm font-bold text-rose-50 hover:bg-rose-700"
             >
               <LogOut className="h-4 w-4" />
               离开房间

@@ -5,12 +5,12 @@ import { authApi, type AuthUser, type InviteInfo } from "../auth";
 const inputClass =
   "w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none";
 const primaryButton =
-  "inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-500 active:scale-[0.99] disabled:opacity-50";
+  "inline-flex w-full items-center justify-center gap-2 rounded-md nb-sm nb-press bg-emerald-400 py-3 text-sm font-bold text-nb-ink transition hover:bg-emerald-300 active:scale-[0.99] disabled:opacity-50";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#064e3b_0%,_#020617_60%)] p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
+    <div className="flex min-h-full items-center justify-center bg-transparent p-4">
+      <div className="w-full max-w-sm nb rounded-lg bg-slate-900 p-6 [--tw-shadow:6px_6px_0_var(--nb-ink)]">
         <div className="mb-5 text-center">
           <div className="mx-auto mb-2 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-2xl font-bold text-emerald-400">
             ♠

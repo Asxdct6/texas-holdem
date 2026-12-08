@@ -164,7 +164,7 @@ export function EmoteLayer({
         ) : (
           <span
             key={s.key}
-            className="fx-emote absolute max-w-48 rounded-2xl border-2 bg-slate-50 px-3 py-1.5 text-center text-xs font-bold leading-snug text-slate-900 shadow-xl sm:max-w-56 sm:text-sm"
+            className="fx-emote absolute max-w-48 rounded-lg border-2 bg-nb-paper px-3 py-1.5 text-center text-xs font-bold leading-snug text-nb-ink shadow-[3px_3px_0_var(--nb-ink)] sm:max-w-56 sm:text-sm"
             style={{ ...at, borderColor: colorStyle(sender?.color).accent }}
           >
             {emote.text}
@@ -247,7 +247,7 @@ export function EmotePicker({
           ))}
         </div>
 
-        <div className="mt-3 border-t border-slate-800 pt-2.5">
+        <div className="mt-3 border-t-2 border-nb-ink pt-2.5">
           <div className="mb-1.5 text-[11px] text-slate-400">
             {others.length === 0 ? "桌上还没有别人" : "扔给谁？（也可以直接点对方的名牌）"}
           </div>
@@ -258,9 +258,9 @@ export function EmotePicker({
                   key={p.playerId}
                   type="button"
                   onClick={() => onTarget(p.playerId === target ? null : p.playerId)}
-                  className={`max-w-[7.5rem] truncate rounded-full border px-2 py-0.5 text-xs font-medium ${
+                  className={`max-w-[7.5rem] truncate rounded-md border-2 px-2 py-0.5 text-xs font-semibold ${
                     p.playerId === target
-                      ? "border-amber-300 bg-amber-400/20 text-amber-100"
+                      ? "border-nb-ink bg-amber-400 text-nb-ink"
                       : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
                   }`}
                 >
@@ -286,7 +286,7 @@ export function EmotePicker({
           </div>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-800 pt-2 text-[11px]">
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t-2 border-nb-ink pt-2 text-[11px]">
           <span className={notice ? "text-amber-300" : "text-slate-500"}>{notice ?? "表情只是动画，不影响游戏"}</span>
           <button type="button" onClick={onToggleMuted} className="shrink-0 rounded-md px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white">
             {muted ? "显示别人的表情" : "屏蔽别人的表情"}

@@ -170,8 +170,8 @@ export function Lobby({
   const shownError = localError || error;
 
   return (
-    <div className="min-h-full flex items-center justify-center p-4 bg-[radial-gradient(circle_at_top,_#064e3b_0%,_#020617_60%)]">
-      <div className="w-full max-w-lg rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
+    <div className="min-h-full flex items-center justify-center p-4 bg-transparent">
+      <div className="w-full max-w-lg nb rounded-lg bg-slate-900 p-6 [--tw-shadow:6px_6px_0_var(--nb-ink)]">
         {account && (
           <div className="-mt-1 mb-4 flex items-center gap-2 border-b border-slate-800 pb-3 text-xs">
             {onOpenProfile ? (
@@ -251,10 +251,10 @@ export function Lobby({
               setTab("list");
               setLocalError(undefined);
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-md border-2 py-1.5 text-xs sm:text-sm font-bold transition ${
               tab === "list"
-                ? "bg-emerald-600 text-white shadow"
-                : "text-slate-400 hover:text-slate-200"
+                ? "nb-sm bg-emerald-400 text-nb-ink"
+                : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
             <ListFilter className="h-4 w-4" />
@@ -266,10 +266,10 @@ export function Lobby({
               setTab("create");
               setLocalError(undefined);
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-md border-2 py-1.5 text-xs sm:text-sm font-bold transition ${
               tab === "create"
-                ? "bg-emerald-600 text-white shadow"
-                : "text-slate-400 hover:text-slate-200"
+                ? "nb-sm bg-emerald-400 text-nb-ink"
+                : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
             <PlusCircle className="h-4 w-4" />
@@ -281,10 +281,10 @@ export function Lobby({
               setTab("join");
               setLocalError(undefined);
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm font-medium transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-md border-2 py-1.5 text-xs sm:text-sm font-bold transition ${
               tab === "join"
-                ? "bg-emerald-600 text-white shadow"
-                : "text-slate-400 hover:text-slate-200"
+                ? "nb-sm bg-emerald-400 text-nb-ink"
+                : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
             <LogIn className="h-4 w-4" />
@@ -451,7 +451,7 @@ export function Lobby({
                           type="button"
                           disabled={connecting || full}
                           onClick={() => handleJoinFromList(room)}
-                          className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                          className="shrink-0 inline-flex items-center gap-1 nb-sm nb-press rounded-md bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                         >
                           <LogIn className="h-3.5 w-3.5" />
                           {full ? "已满" : "入座"}
@@ -478,7 +478,7 @@ export function Lobby({
                           <button
                             type="submit"
                             disabled={connecting}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                            className="nb-sm nb-press rounded-md bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
                           >
                             确认
                           </button>
@@ -563,7 +563,7 @@ export function Lobby({
                       onClick={() => setMaxPlayers(n)}
                       className={`rounded-lg py-1.5 font-semibold transition ${
                         maxPlayers === n
-                          ? "bg-emerald-600 text-white shadow"
+                          ? "nb-sm bg-emerald-400 text-nb-ink"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >
@@ -661,7 +661,7 @@ export function Lobby({
           <button
             type="submit"
             disabled={connecting}
-            className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-500 active:scale-[0.99] disabled:opacity-50"
+            className="nb nb-press w-full rounded-lg bg-emerald-400 py-3 text-sm font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
           >
             {connecting
               ? "连接中..."
