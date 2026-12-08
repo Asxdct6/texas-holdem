@@ -87,7 +87,7 @@ export function ChangePasswordModal({ user, onClose }: { user: AuthUser; onClose
               onChange={(e) => setConfirm(e.target.value)} className={inputClass} />
           </label>
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} className="rounded-lg bg-slate-800 px-4 py-2 text-slate-300 hover:bg-slate-700">
+            <button type="button" onClick={onClose} className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 font-semibold text-slate-300 hover:bg-slate-700">
               取消
             </button>
             <button type="submit" disabled={busy} className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50">

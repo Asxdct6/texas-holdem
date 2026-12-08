@@ -127,7 +127,7 @@ export function ProfileModal({
       </div>
 
       <div className="mt-5 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="rounded-lg bg-slate-800 px-4 py-2 text-slate-300 hover:bg-slate-700">
+        <button type="button" onClick={onClose} className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 font-semibold text-slate-300 hover:bg-slate-700">
           取消
         </button>
         <button
