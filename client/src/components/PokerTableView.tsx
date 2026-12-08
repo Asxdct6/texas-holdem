@@ -977,7 +977,7 @@ export function PokerTableView({
     : preActionExecuting
       ? "轮到你了，正在执行预选操作…"
     : avail
-      ? `轮到你行动${remainSec !== null ? ` · 剩 ${remainSec}s` : ""}`
+      ? `轮到你${remainSec !== null ? ` · 剩 ${remainSec}s` : ""}`
       : state.street === "waiting"
         ? "等待牌局开始…"
         : state.street === "showdown"
@@ -1293,10 +1293,18 @@ export function PokerTableView({
               onClick={() => handleActionClick("call")}
               className={`relative inline-flex h-12 items-center justify-center whitespace-nowrap rounded-2xl bg-emerald-600 px-2 text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base${pendingRing("call")}`}
             >
-              {avail.isAllInCall
-                ? `跟注 All-in (${avail.callAmount})`
-                : `跟注 ${avail.callAmount}`}
-              {pending?.type === "call" ? "…" : ""}
+              {avail.isAllInCall ? (
+                // Two lines: "跟注 All-in (1000)" on one is wider than the button on phones and
+                // in the side column.
+                <span className="flex flex-col items-center leading-tight">
+                  <span>跟注 All-in{pending?.type === "call" ? "…" : ""}</span>
+                  <span className="font-mono text-[11px] font-semibold opacity-85 sm:text-xs">
+                    {avail.callAmount}
+                  </span>
+                </span>
+              ) : (
+                `跟注 ${avail.callAmount}${pending?.type === "call" ? "…" : ""}`
+              )}
               <Kbd k="C" />
               <Haptic />
             </button>
@@ -1580,9 +1588,11 @@ export function PokerTableView({
 
   const statusEl = (
     <span
-      className={`min-w-0 truncate text-xs sm:text-sm ${
-        isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"
-      }`}
+      className={`min-w-0 text-xs sm:text-sm ${
+        // The side column is narrow: the status may take two lines there rather than lose its end;
+        // not on landscape phones, whose column has no height to spare.
+        isRight ? "line-clamp-2 short:line-clamp-1" : "truncate"
+      } ${isMyTurn ? "font-semibold text-amber-200" : "text-slate-400"}`}
     >
       {statusText}
     </span>
@@ -1710,18 +1720,19 @@ export function PokerTableView({
               <span className="hidden sm:inline">盲注 </span>
               {state.currentSmallBlind}/{state.currentBigBlind}
             </span>
+            {/* Phones: the blind level and the hand number make room for the header's buttons
+                (they used to slide under them); both are in the menu's ledger and log. */}
             {state.config.enableBlindEscalation && (
-              <span className="rounded-lg bg-amber-500/20 px-2 py-1 text-xs font-bold text-amber-300">
+              <span className="hidden rounded-lg bg-amber-500/20 px-2 py-1 text-xs font-bold text-amber-300 sm:inline">
                 Lv.{state.blindLevel}
               </span>
             )}
             {state.handNumber > 0 && (
               <span
                 key={`hand-no-${state.handNumber}`}
-                className="text-slate-400 font-medium animate-deal"
+                className="hidden text-slate-400 font-medium animate-deal sm:inline"
               >
-                <span className="sm:hidden">#{state.handNumber}</span>
-                <span className="hidden sm:inline">第 {state.handNumber} 局</span>
+                第 {state.handNumber} 局
               </span>
             )}
             {!socketConnected ? (
@@ -1912,6 +1923,8 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => onSetAway(!isAway)}
+              title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局暂不发牌）"}
+              aria-label={isAway ? "回到游戏" : "暂离游戏"}
               className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold ${
                 isAway
                   ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
@@ -1919,7 +1932,8 @@ export function PokerTableView({
               }`}
             >
               <Coffee className="h-3.5 w-3.5" />
-              {isAway ? "回到游戏" : "暂离"}
+              {/* Phones: just the cup; the panel below has the big "回到游戏" button while away. */}
+              <span className="hidden sm:inline">{isAway ? "回到游戏" : "暂离"}</span>
             </button>
           )}
           {isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult && (
@@ -2288,21 +2302,6 @@ export function PokerTableView({
                   handNumber={state.handNumber}
                   motion={motionFor(slot.seatIndex, slot.player?.playerId)}
                   handHint={slot.seatIndex === me?.seatIndex ? state.handHint : undefined}
-                  showHandAction={
-                    slot.seatIndex === me?.seatIndex
-                      ? canShowAtShowdown
-                        ? "showdown"
-                        : canPreSelectShow
-                          ? "preselect"
-                          : null
-                      : null
-                  }
-                  showHandActive={
-                    slot.seatIndex === me?.seatIndex ? Boolean(me?.showCards) : undefined
-                  }
-                  onRevealHand={
-                    slot.seatIndex === me?.seatIndex ? onRevealHand : undefined
-                  }
                   pendingLabel={
                     slot.player?.playerId === state.myPlayerId
                       ? pending?.label
