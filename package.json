@@ -8,11 +8,11 @@
     "client"
   ],
   "scripts": {
-    "dev": "concurrently -n server,client -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
-    "dev:lag": "concurrently -n server,client -c cyan,magenta \"npm run dev:lag -w server\" \"npm run dev -w client\"",
+    "dev": "npm run build -w shared && concurrently -n server,client -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:lag": "npm run build -w shared && concurrently -n server,client -c cyan,magenta \"npm run dev:lag -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
     "start": "npm run start -w server",
-    "test": "npm run test -w server"
+    "test": "npm run build -w shared && npm run test -w server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
