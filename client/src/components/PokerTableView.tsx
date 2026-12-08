@@ -211,6 +211,11 @@ function useMedia(query: string): boolean {
 const FELT_FOLLOW_KEY = "holdem_felt_follow_v1";
 const PANEL_MODE_KEY = "holdem_panel_mode_v1";
 const PANEL_FLOAT_POS_KEY = "holdem_panel_float_pos_v1";
+/** The floating panel's width (px), set by dragging its left edge. */
+const PANEL_FLOAT_WIDTH_KEY = "holdem_panel_float_width_v1";
+const FLOAT_WIDTH_DEFAULT = 460;
+const FLOAT_WIDTH_MIN = 400;
+const FLOAT_WIDTH_MAX = 720;
 
 type PanelMode = "float" | "bottom" | "right";
 
@@ -234,7 +239,6 @@ type BetPreset =
 
 const BET_PRESETS: BetPreset[] = [
   { label: "1/4池", kind: "pot", fraction: 0.25 },
-  { label: "1/3池", kind: "pot", fraction: 1 / 3 },
   { label: "1/2池", kind: "pot", fraction: 0.5 },
   { label: "3/4池", kind: "pot", fraction: 0.75 },
   { label: "满池", kind: "pot", fraction: 1 },
@@ -504,6 +508,17 @@ export function PokerTableView({
       /* ignore */
     }
     return { x: 0, y: 0 };
+  });
+  const [floatWidth, setFloatWidth] = useState(() => {
+    try {
+      const w = Number(localStorage.getItem(PANEL_FLOAT_WIDTH_KEY));
+      if (Number.isFinite(w) && w > 0) {
+        return Math.min(FLOAT_WIDTH_MAX, Math.max(FLOAT_WIDTH_MIN, Math.round(w)));
+      }
+    } catch {
+      /* ignore */
+    }
+    return FLOAT_WIDTH_DEFAULT;
   });
   const mainAreaRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -1171,6 +1186,47 @@ export function PokerTableView({
     }
   };
 
+  // The panel hangs from the bottom-right corner, so its left edge is the one to pull: left to
+  // widen, right to narrow, never past the table area's left edge.
+  const handlePanelResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (effectiveMode !== "float" || e.button !== 0) return;
+    const area = mainAreaRef.current?.getBoundingClientRect();
+    const box = panelRef.current?.getBoundingClientRect();
+    if (!area || !box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = box.width;
+    const maxW = Math.max(FLOAT_WIDTH_MIN, Math.min(FLOAT_WIDTH_MAX, box.right - area.left - 8));
+    let w = startW;
+    const onMove = (ev: PointerEvent) => {
+      w = Math.round(Math.min(maxW, Math.max(FLOAT_WIDTH_MIN, startW + (startX - ev.clientX))));
+      setFloatWidth(w);
+    };
+    const onUp = () => {
+      try {
+        localStorage.setItem(PANEL_FLOAT_WIDTH_KEY, String(w));
+      } catch {
+        /* ignore */
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const resetFloatWidth = () => {
+    setFloatWidth(FLOAT_WIDTH_DEFAULT);
+    try {
+      localStorage.removeItem(PANEL_FLOAT_WIDTH_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const handlePanelDragStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (effectiveMode !== "float" || e.button !== 0) return;
     const area = mainAreaRef.current?.getBoundingClientRect();
@@ -1220,7 +1276,7 @@ export function PokerTableView({
     window.addEventListener("pointercancel", onUp);
   };
 
-  // Keyboard: F fold, C check/call, R bet/raise, 1–8 quick sizes, ↑/↓ adjust the amount.
+  // Keyboard: F fold, C check/call, R bet/raise, 1–7 quick sizes, ↑/↓ adjust the amount.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -1245,7 +1301,7 @@ export function PokerTableView({
       } else if ((key === "r" || key === "b") && canSize) {
         e.preventDefault();
         handleActionClick(avail.canBet ? "bet" : "raise", raiseTo);
-      } else if (/^[1-8]$/.test(key) && canSize) {
+      } else if (/^[1-7]$/.test(key) && canSize) {
         const preset = presets[Number(key) - 1];
         if (!preset) return;
         e.preventDefault();
@@ -1577,8 +1633,8 @@ export function PokerTableView({
         <div
           className={
             isRight
-              ? "grid grid-cols-4 gap-1.5"
-              : `grid h-11 ${presets.length > 6 ? "grid-cols-8 gap-1" : "grid-cols-6 gap-1.5"} sm:gap-1.5`
+              ? `grid ${presets.length > 5 ? "grid-cols-4" : "grid-cols-3"} gap-1.5`
+              : `grid h-11 ${presets.length > 5 ? "grid-cols-7 gap-1" : "grid-cols-5 gap-1.5"} sm:gap-1.5`
           }
         >
           {presets.map((preset, idx) => {
@@ -1614,9 +1670,9 @@ export function PokerTableView({
                 <span className="pointer-events-none absolute right-1 top-0.5 hidden font-mono text-[9px] text-slate-500 pointer-fine:inline">
                   {idx + 1}
                 </span>
-                <span className="text-[11px] font-bold sm:text-sm">{preset.label}</span>
+                <span className="whitespace-nowrap text-[11px] font-bold sm:text-sm">{preset.label}</span>
                 <span
-                  className={`font-mono text-[10px] sm:text-xs ${
+                  className={`whitespace-nowrap font-mono text-[10px] sm:text-xs ${
                     selected ? "text-nb-ink/75" : "text-slate-400"
                   }`}
                 >
@@ -1710,15 +1766,32 @@ export function PokerTableView({
   const actionPanelEl = (
     <footer
       ref={panelRef}
-      style={isFloat ? { transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)` } : undefined}
+      style={
+        isFloat
+          ? {
+              transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)`,
+              width: `min(${floatWidth}px, calc(100% - 24px))`,
+            }
+          : undefined
+      }
       className={
         isFloat
-          ? "pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] w-[min(400px,calc(100%-24px))] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
+          ? "pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/92 p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
           : isRight
             ? "col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-y-auto border-l border-slate-800/80 bg-slate-900/95 px-3.5 py-3.5"
             : "col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col border-t border-slate-800/80 bg-slate-900/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
       }
     >
+      {isFloat && (
+        <div
+          onPointerDown={handlePanelResizeStart}
+          onDoubleClick={resetFloatWidth}
+          title="左右拖动调整面板宽度，双击恢复默认"
+          className="group absolute inset-y-0 left-0 z-10 flex w-2.5 cursor-ew-resize touch-none items-center justify-center"
+        >
+          <span className="h-10 w-1 rounded-full bg-slate-600 transition-colors group-hover:bg-amber-400" />
+        </div>
+      )}
       {isRight ? (
         <>
           <div className="flex shrink-0 items-center justify-between gap-2">
