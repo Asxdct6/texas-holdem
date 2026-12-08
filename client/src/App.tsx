@@ -423,7 +423,8 @@ function GameApp({
   };
 
   /**
-   * Sends a request and resolves with the server's ack (or null on disconnect/timeout).
+   * Sends a request and resolves with the server's ack: null when it did not answer in time, or
+   * code "OFFLINE" when the link dropped first (the request may or may not have got through).
    * "STALE" rejections are expected on a slow link (the table moved on before our click
    * arrived) and are not shown as errors: the next room:state brings the client up to date.
    */
@@ -438,6 +439,13 @@ function GameApp({
         .timeout(REQUEST_TIMEOUT_MS)
         .emit(event, payload ?? {}, (err: unknown, res: BasicAck) => {
           if (err) {
+            if (!socket.connected) {
+              // Dropped, not slow. An action is sent again by the table once it is back (the
+              // banner says so), so only other requests need telling.
+              if (event !== "game:action") showToast("网络已断开，正在自动重连...");
+              resolve({ ok: false, code: "OFFLINE" });
+              return;
+            }
             showToast("网络延迟较高，请求响应超时，请稍候");
             resolve(null);
             return;

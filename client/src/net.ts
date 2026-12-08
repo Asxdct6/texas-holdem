@@ -10,9 +10,11 @@ import { socket } from "./socket";
  *   clock and the server's, so turn countdowns are right even if the device clock is off.
  * - Slow vs dead: on a long-distance link the RTT can spike past a second for a while. A late
  *   answer is still an answer: a slow ping only shows the "unstable" banner, and is counted with
- *   its real RTT when it arrives. Only when nothing at all has come from the server for
- *   DEAD_AFTER_MS (our pings unanswered, and Engine.IO's own 10 s server pings missing too) is
- *   the link treated as dead and a reconnect forced (Engine.IO alone would wait ~25 s).
+ *   its real RTT when it arrives. "Late" is judged against how this link usually is: on one that
+ *   always takes 4 s, a 4 s answer is normal and the banner stays away. Only when nothing at all
+ *   has come from the server for DEAD_AFTER_MS (our pings unanswered, and Engine.IO's own 10 s
+ *   server pings missing too) is the link treated as dead and a reconnect forced (Engine.IO
+ *   alone would wait ~25 s).
  * - Server restarts (deploys): the server says so before going away, so the banner can say
  *   "back in a moment" instead of "connection lost"; the rooms survive the restart.
  */
@@ -43,7 +45,7 @@ export interface NetStatus {
 }
 
 const PING_INTERVAL_MS = 5000;
-/** A ping unanswered this long: show "unstable" (nothing else happens). */
+/** A ping unanswered this long: show "unstable" (nothing else happens); later on a slow link. */
 const SLOW_AFTER_MS = 3500;
 /** Nothing received from the server for this long while waiting on a ping: reconnect. */
 const DEAD_AFTER_MS = 15000;
@@ -150,11 +152,21 @@ export function pingNow(): void {
   });
 }
 
+/**
+ * When the ping in flight counts as late: SLOW_AFTER_MS, or more on a link whose usual round trip
+ * (the last minute's median) is long, so a steady 4 s link does not flash the banner every ping
+ * while a jump from 0.7 s to 4 s still shows it.
+ */
+function slowAfterMs(): number {
+  const usual = status.stats?.median;
+  return usual ? Math.max(SLOW_AFTER_MS, Math.round(usual * 1.5 + 1000)) : SLOW_AFTER_MS;
+}
+
 /** Once a second: is the ping in flight late (slow link), or has the server gone silent (dead)? */
 function checkLink(): void {
   if (!socket.connected || pingSentAt === null) return;
   const now = performance.now();
-  if (now - pingSentAt > SLOW_AFTER_MS && !status.degraded) update({ degraded: true });
+  if (now - pingSentAt > slowAfterMs() && !status.degraded) update({ degraded: true });
   if (now - lastHeardAt > DEAD_AFTER_MS) {
     pingSentAt = null;
     slowAt.push(now); // never answered
