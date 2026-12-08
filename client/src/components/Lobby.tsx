@@ -11,11 +11,13 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trophy,
   Users,
 } from "lucide-react";
 import type { CreateRoomPayload, JoinRoomPayload, RoomListItem } from "@holdem/shared";
 import type { AuthUser } from "../auth";
 import { shareableUrl } from "../site";
+import { AvatarDot } from "./SocialModals";
 
 /** The nickname this device last played under from a shared entrance. */
 const NICKNAME_KEY = "holdem_nickname_v1";
@@ -42,6 +44,9 @@ interface LobbyProps {
   roomsLoading?: boolean;
   onRefreshRooms?: () => void;
   onOpenAdmin?: () => void;
+  /** Avatar and colour (personal accounts). */
+  onOpenProfile?: () => void;
+  onOpenSeason?: () => void;
   onChangePassword?: () => void;
   onLogout?: () => void;
   connecting: boolean;
@@ -62,6 +67,8 @@ export function Lobby({
   roomsLoading = false,
   onRefreshRooms,
   onOpenAdmin,
+  onOpenProfile,
+  onOpenSeason,
   onChangePassword,
   onLogout,
   connecting,
@@ -167,10 +174,23 @@ export function Lobby({
       <div className="w-full max-w-lg rounded-2xl border border-emerald-500/20 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md">
         {account && (
           <div className="-mt-1 mb-4 flex items-center gap-2 border-b border-slate-800 pb-3 text-xs">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-bold text-emerald-300">
-              {[...account.name][0]}
-            </span>
-            <span className="min-w-0 truncate font-semibold text-white">{account.name}</span>
+            {onOpenProfile ? (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                title="换头像和颜色"
+                aria-label="换头像和颜色"
+                className="flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1.5 hover:bg-slate-800"
+              >
+                <AvatarDot name={account.name} avatar={account.avatar} color={account.color} />
+                <span className="min-w-0 truncate font-semibold text-white">{account.name}</span>
+              </button>
+            ) : (
+              <>
+                <AvatarDot name={account.name} />
+                <span className="min-w-0 truncate font-semibold text-white">{account.name}</span>
+              </>
+            )}
             {account.isAdmin && (
               <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
                 <ShieldCheck className="h-3 w-3" />
@@ -181,6 +201,13 @@ export function Lobby({
               <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">公共账号</span>
             )}
             <div className="ml-auto flex items-center gap-1">
+              {onOpenSeason && (
+                <button type="button" onClick={onOpenSeason} title="赛季排行榜"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-amber-200 hover:bg-slate-800 hover:text-amber-100">
+                  <Trophy className="h-3.5 w-3.5" />
+                  赛季
+                </button>
+              )}
               {account.isAdmin && onOpenAdmin && (
                 <button type="button" onClick={onOpenAdmin} title="成员管理：邀请朋友、停用账号、重设密码"
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-slate-300 hover:bg-slate-800 hover:text-white">

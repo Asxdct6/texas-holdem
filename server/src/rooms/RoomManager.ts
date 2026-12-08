@@ -4,6 +4,8 @@ import type {
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
+  EmoteEvent,
+  EmotePayload,
   HandDemo,
   HandDemoSummary,
   JoinRoomPayload,
@@ -20,12 +22,14 @@ import type {
   TogglePausePayload,
   UpdateConfigPayload,
 } from "@holdem/shared";
+import { EMOTES, isEmoteId } from "@holdem/shared";
 import type { PublicUser } from "../auth/AuthService.js";
 import { GameError } from "../engine/errors.js";
-import { PokerTable, type TableHooks } from "../engine/PokerTable.js";
+import { PokerTable, type InternalPlayer, type TableHooks } from "../engine/PokerTable.js";
 import type { RoomDemoStore } from "../storage/demos.js";
 import type { RoomLedgerStore } from "../storage/ledger.js";
 import type { RoomSnapshot, RoomStore } from "../storage/rooms.js";
+import type { SeasonStore } from "../storage/seasons.js";
 import { decideBotAction } from "./BotPlayer.js";
 
 const BOT_NAMES = [
@@ -60,6 +64,8 @@ interface RoomContext {
    */
   timerKey?: string;
   lastActivityAt: number;
+  /** When each player last sent emotes (rate limit; not saved). */
+  emoteTimes?: Map<string, number[]>;
 }
 
 interface SocketData {
@@ -106,6 +112,8 @@ export interface RoomManagerOptions {
    * throws when it is unusable, e.g. the name of an account.
    */
   guestName?: (raw: unknown) => string;
+  /** The season leaderboard: hands and settled matches of personal accounts are counted in it. */
+  seasons?: SeasonStore;
 }
 
 export const DEFAULT_ROOM_CODE = "MAIN";
@@ -124,6 +132,9 @@ const AUTO_NEXT_HAND_MS = 5500;
 const ROOM_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_TURN_GRACE_MS = 1500;
 const DEFAULT_PRE_ACTION_DELAY_MS = 250;
+/** Emotes: at most EMOTE_BURST per player in any EMOTE_WINDOW_MS. */
+const EMOTE_BURST = 4;
+const EMOTE_WINDOW_MS = 6000;
 /** Rooms are saved at most this often while games are going on (and on shutdown). */
 const SAVE_THROTTLE_MS = 1000;
 
@@ -268,8 +279,7 @@ export class RoomManager {
       const playerId = randomUUID();
       const sessionToken = randomBytes(24).toString("hex");
       const player = table.addPlayer(playerId, nickname, undefined, true);
-      if (who.userId) player.userId = who.userId;
-      if (who.guest) player.guest = true;
+      seatAs(player, who);
       ctx.sessions.set(sessionToken, playerId);
       this.ledger.recordBuyIn(
         roomCode,
@@ -301,6 +311,8 @@ export class RoomManager {
         const sessionToken = randomBytes(24).toString("hex");
         ctx.sessions.set(sessionToken, mine.playerId);
         mine.connected = true;
+        mine.avatar = account!.avatar;
+        mine.color = account!.color;
         ctx.lastActivityAt = Date.now();
         this.bindSocketToPlayer(socket, ctx, mine.playerId);
         this.broadcastRoom(ctx);
@@ -331,8 +343,7 @@ export class RoomManager {
         payload?.seatIndex,
         !hasHumanHost,
       );
-      if (who.userId) player.userId = who.userId;
-      if (who.guest) player.guest = true;
+      seatAs(player, who);
       ctx.sessions.set(sessionToken, playerId);
       ctx.lastActivityAt = Date.now();
       this.ledger.recordBuyIn(
@@ -410,7 +421,7 @@ export class RoomManager {
       const pendingSettlement = table.shouldSettleAfterHand();
       if (pendingSettlement) {
         this.clearRoomTimers(ctx);
-        table.concludeMatch(pendingSettlement);
+        this.concludeMatch(ctx, pendingSettlement);
         ctx.lastActivityAt = Date.now();
         this.syncTimersAfterStateChange(ctx);
         this.broadcastRoom(ctx);
@@ -459,7 +470,7 @@ export class RoomManager {
         throw new Error("牌局尚未开始");
       }
       this.clearRoomTimers(ctx);
-      ctx.table.concludeMatch("host_ended");
+      this.concludeMatch(ctx, "host_ended");
       ctx.lastActivityAt = Date.now();
       this.syncTimersAfterStateChange(ctx);
       this.broadcastRoom(ctx);
@@ -691,6 +702,30 @@ export class RoomManager {
       return { ok: true };
     });
 
+    // Quick emotes: passed straight on to the room, never part of the table state.
+    this.handle<EmotePayload>(socket, "room:emote", (payload): BasicAck => {
+      const { ctx, player } = this.requireSocketContext(socket);
+      const id = payload?.id;
+      if (!isEmoteId(id)) throw new Error("没有这个表情");
+      let to: string | undefined;
+      if (EMOTES[id].kind === "throw") {
+        const target = typeof payload?.to === "string" ? ctx.table.getPlayer(payload.to) : undefined;
+        if (!target || target.playerId === player.playerId || target.leaving) {
+          throw new Error("请选一位在座的其他玩家");
+        }
+        to = target.playerId;
+      }
+      const now = Date.now();
+      ctx.emoteTimes ??= new Map();
+      const recent = (ctx.emoteTimes.get(player.playerId) ?? []).filter((t) => now - t < EMOTE_WINDOW_MS);
+      if (recent.length >= EMOTE_BURST) throw new Error("发得太快了，歇一会儿再发");
+      recent.push(now);
+      ctx.emoteTimes.set(player.playerId, recent);
+      const event: EmoteEvent = { id, from: player.playerId, ...(to ? { to } : {}) };
+      this.io.to(ctx.table.roomCode).emit("room:emote", event);
+      return { ok: true };
+    });
+
     this.handle<unknown>(
       socket,
       "room:ledger",
@@ -754,9 +789,11 @@ export class RoomManager {
    * Who sits down: a personal account under its own name, or a guest under the nickname they typed
    * (accounts off, or signed in through a shared entrance).
    */
-  private seatIdentity(socket: Socket, rawNickname: unknown): { nickname: string; userId?: string; guest?: true } {
+  private seatIdentity(socket: Socket, rawNickname: unknown): SeatIdentity {
     const user = identityOf(socket).user;
-    if (user && !user.isShared) return { nickname: user.name, userId: user.id };
+    if (user && !user.isShared) {
+      return { nickname: user.name, userId: user.id, avatar: user.avatar, color: user.color };
+    }
     const check = this.options.guestName ?? sanitizeNickname;
     const nickname = check(rawNickname);
     return user ? { nickname, guest: true } : { nickname };
@@ -785,6 +822,10 @@ export class RoomManager {
     }
     // A seat taken before accounts were turned on now belongs to whoever holds its token.
     if (owner && !player.userId && !player.guest) player.userId = owner.id;
+    if (owner && player.userId === owner.id) {
+      player.avatar = owner.avatar;
+      player.color = owner.color;
+    }
     // Already back on it through this connection (handshake resume, recovery): nothing to redo.
     const bound = this.socketMeta.get(socket.id);
     if (bound?.roomCode === roomCode && bound.playerId === playerId && player.connected) {
@@ -879,6 +920,31 @@ export class RoomManager {
       throw new Error("玩家状态无效");
     }
     return { ctx, player };
+  }
+
+  /** Ends the match with a settlement, and counts it in the season. */
+  private concludeMatch(ctx: RoomContext, reason: Parameters<PokerTable["concludeMatch"]>[0]): void {
+    ctx.table.concludeMatch(reason);
+    this.options.seasons?.recordMatch(ctx.table.takeSeasonResults());
+  }
+
+  /** A player changed their avatar or colour: their seats (and open connections) show it now. */
+  public applyProfile(user: PublicUser): void {
+    for (const sock of this.io.sockets.sockets.values()) {
+      const data = sock.data as SocketData;
+      if (data.user?.id === user.id) data.user = { ...data.user, avatar: user.avatar, color: user.color };
+    }
+    for (const ctx of this.rooms.values()) {
+      let changed = false;
+      for (const p of ctx.table.getOrderedPlayers()) {
+        if (p.userId === user.id && (p.avatar !== user.avatar || p.color !== user.color)) {
+          p.avatar = user.avatar;
+          p.color = user.color;
+          changed = true;
+        }
+      }
+      if (changed) this.broadcastRoom(ctx);
+    }
   }
 
   private syncTimersAfterStateChange(ctx: RoomContext): void {
@@ -1062,7 +1128,7 @@ export class RoomManager {
         }
         // Whenever ANY player has busted out (chips <= 0), conclude the match and show settlement
         if (settleReason) {
-          ctx.table.concludeMatch(settleReason);
+          this.concludeMatch(ctx, settleReason);
           this.syncTimersAfterStateChange(ctx);
           this.broadcastRoom(ctx);
           return;
@@ -1220,6 +1286,7 @@ export class RoomManager {
         if (evt.replay) {
           this.options.demos?.addDemo(evt.replay);
         }
+        this.options.seasons?.recordHand(evt.seasonHands);
       },
     };
   }
@@ -1332,6 +1399,22 @@ export class RoomManager {
     }
     return randomBytes(3).toString("hex").toUpperCase();
   }
+}
+
+/** Who sits down (see RoomManager.seatIdentity). */
+interface SeatIdentity {
+  nickname: string;
+  userId?: string;
+  guest?: true;
+  avatar?: string;
+  color?: PublicUser["color"];
+}
+
+function seatAs(player: InternalPlayer, who: SeatIdentity): void {
+  if (who.userId) player.userId = who.userId;
+  if (who.guest) player.guest = true;
+  if (who.avatar) player.avatar = who.avatar;
+  if (who.color) player.color = who.color;
 }
 
 function sanitizeNickname(raw?: unknown): string {

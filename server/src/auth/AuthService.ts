@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { isAvatar, isPlayerColor, type PlayerColor } from "@holdem/shared";
 
 /**
  * Accounts for the friend circle: an admin hands out invite links, each friend picks a name and a
@@ -33,6 +34,9 @@ export interface PublicUser {
    * plays under a nickname of its own (a guest seat, not tied to the account).
    */
   isShared: boolean;
+  /** Picked by the player (personal accounts; a shared entrance keeps the default look). */
+  avatar?: string;
+  color?: PlayerColor;
 }
 
 interface UserRecord extends Omit<PublicUser, "isShared"> {
@@ -319,6 +323,32 @@ export class AuthService {
       invitedByName: u.invitedBy ? this.userById(u.invitedBy)?.name : undefined,
       devices: this.data.sessions.filter((s) => s.userId === u.id && s.expiresAt > now).length,
     }));
+  }
+
+  /**
+   * A personal account's avatar and colour (see @holdem/shared social.ts); null takes one away. A
+   * shared entrance keeps the default look: it is many people.
+   */
+  updateProfile(userId: string, patch: { avatar?: unknown; color?: unknown }): PublicUser {
+    const user = this.userById(userId);
+    if (!user || user.disabled) throw new AuthError("NOT_FOUND", "找不到这个账号", 404);
+    if (user.shared) throw new AuthError("SHARED", "公共账号使用默认头像和颜色，不能修改");
+    if (patch.avatar !== undefined) {
+      if (patch.avatar !== null && !isAvatar(patch.avatar)) throw new AuthError("BAD_AVATAR", "没有这个头像");
+      user.avatar = patch.avatar ?? undefined;
+    }
+    if (patch.color !== undefined) {
+      if (patch.color !== null && !isPlayerColor(patch.color)) throw new AuthError("BAD_COLOR", "没有这个颜色");
+      user.color = patch.color ?? undefined;
+    }
+    this.persist();
+    return toPublic(user);
+  }
+
+  /** How an account looks at the table (for the season leaderboard). */
+  profileOf(userId: string): { avatar?: string; color?: PlayerColor } {
+    const u = this.userById(userId);
+    return u && !u.shared ? { avatar: u.avatar, color: u.color } : {};
   }
 
   /** Is there a shared entrance anyone can use (the login page then says so)? */
@@ -676,5 +706,10 @@ export class AuthService {
 }
 
 function toPublic(u: UserRecord): PublicUser {
-  return { id: u.id, name: u.name, isAdmin: u.isAdmin, isShared: Boolean(u.shared) };
+  const pub: PublicUser = { id: u.id, name: u.name, isAdmin: u.isAdmin, isShared: Boolean(u.shared) };
+  if (!u.shared) {
+    if (u.avatar) pub.avatar = u.avatar;
+    if (u.color) pub.color = u.color;
+  }
+  return pub;
 }

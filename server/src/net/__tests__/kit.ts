@@ -71,6 +71,7 @@ export async function bootServer(extra: ServerOptions = {}) {
     if (app.tls) await new Promise<void>((r) => app.server.close(() => r()));
     await app.ledger.flushAll();
     await app.auth?.flush();
+    await app.seasons?.flush();
     rmSync(dataDir, { recursive: true, force: true });
   };
 

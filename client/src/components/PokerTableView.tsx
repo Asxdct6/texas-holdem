@@ -20,6 +20,7 @@ import {
   GripHorizontal,
   History,
   LogOut,
+  PaintBucket,
   Palette,
   Pause,
   Play,
@@ -27,14 +28,18 @@ import {
   Minus,
   ScrollText,
   Settings,
+  Smile,
   Square,
   Trash2,
+  Trophy,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import type {
   ActionType,
   BasicAck,
+  EmoteId,
+  EmotePayload,
   HandDemo,
   HandDemoSummary,
   PreAction,
@@ -60,6 +65,15 @@ import { MatchSettlementModal } from "./MatchSettlementModal";
 import { NetBadge } from "./NetPanel";
 import { ReplayModal } from "./ReplayModal";
 import { SettingsModal } from "./SettingsModal";
+import {
+  EmoteLayer,
+  EmotePicker,
+  loadEmotesMuted,
+  saveEmotesMuted,
+  showEmote,
+  useEmoteThrottle,
+} from "./Emotes";
+import { colorStyle, leaderColor, withAlpha } from "../theme";
 import { sfx } from "../utils/sound";
 import { buzz, useTurnAlert, useWakeLock } from "../utils/attention";
 import { SoundButton, VolumeSlider, useSoundSettings } from "./SoundControl";
@@ -100,6 +114,9 @@ interface PokerTableViewProps {
   onFetchLedger: () => Promise<RoomLedgerView | null>;
   onFetchDemos: () => Promise<HandDemoSummary[]>;
   onFetchDemo: (id: string) => Promise<HandDemo | null>;
+  onEmote: (payload: EmotePayload) => Promise<BasicAck | null>;
+  /** The season leaderboard (accounts on). */
+  onOpenSeason?: () => void;
 }
 
 // Hand-tuned ergonomic seat coordinates [xPct, yPct] for 2..9 players
@@ -177,6 +194,21 @@ const STREET_LABELS: Record<RoomStateView["street"], string> = {
 };
 
 const DECK_COLOR_KEY = "holdem_four_color_v1";
+
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return matches;
+}
+
+/** "0": the felt stays classic green instead of following the chip leader's colour. */
+const FELT_FOLLOW_KEY = "holdem_felt_follow_v1";
 const PANEL_MODE_KEY = "holdem_panel_mode_v1";
 const PANEL_FLOAT_POS_KEY = "holdem_panel_float_pos_v1";
 
@@ -384,6 +416,8 @@ export function PokerTableView({
   onFetchLedger,
   onFetchDemos,
   onFetchDemo,
+  onEmote,
+  onOpenSeason,
 }: PokerTableViewProps) {
   const me = state.players.find((p) => p.playerId === state.myPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -399,6 +433,33 @@ export function PokerTableView({
       return true;
     }
   });
+  const [feltFollow, setFeltFollow] = useState(() => {
+    try {
+      return localStorage.getItem(FELT_FOLLOW_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const [emoteTarget, setEmoteTarget] = useState<string | null>(null);
+  const [emotesMuted, setEmotesMuted] = useState(loadEmotesMuted);
+  const [emoteNotice, setEmoteNotice] = useState<string>();
+  const emoteAllowed = useEmoteThrottle();
+  // Same split as the header: its wide row (xl, not a landscape phone) has room for the emote button.
+  const xlScreen = useMedia("(min-width: 1280px)");
+  const landscapePhone = useMedia("(orientation: landscape) and (max-height: 600px)");
+  const wideHeader = xlScreen && !landscapePhone;
+  // The felt takes the chip leader's colour (muted), fading over when the lead changes hands.
+  const feltColor = feltFollow ? leaderColor(state.players) : "emerald";
+  const feltStyle = useMemo(() => {
+    const c = colorStyle(feltColor);
+    return {
+      "--felt-c": c.felt[0],
+      "--felt-m": c.felt[1],
+      "--felt-e": c.felt[2],
+      borderColor: withAlpha(c.accent, 0.28),
+    } as CSSProperties;
+  }, [feltColor]);
   const [copied, setCopied] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -743,6 +804,12 @@ export function PokerTableView({
   }, [state.street, state.showdownResults, state.players]);
   const emphasisDelay = transition?.showdownNew ? transition.highlightAt : 0;
   const prevBoardCount = transition?.sameHand ? transition.prev.communityCards.length : 0;
+  // All-in chances show once the new board cards have landed, not before (they would give it away).
+  const newBoardCards = state.communityCards.length - prevBoardCount;
+  const equityDelay =
+    animate && transition && newBoardCards > 0
+      ? transition.boardDelay + (newBoardCards - 1) * FX.boardStagger + FX.flipMs
+      : 0;
 
   const handleCopyInvite = async () => {
     // http:// on purpose: a friend without the certificate lands on the install guide.
@@ -774,6 +841,36 @@ export function PokerTableView({
   const handleOpenReplays = () => {
     setShowReplays(true);
     void refreshDemos();
+  };
+
+  const toggleFeltFollow = () => {
+    const next = !feltFollow;
+    setFeltFollow(next);
+    try {
+      localStorage.setItem(FELT_FOLLOW_KEY, next ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  };
+
+  /** Opens the emote panel; with a player, ready to throw something at them. */
+  const openEmotes = (target: string | null = null) => {
+    setMenuOpen(false);
+    setEmoteTarget(target);
+    setEmoteNotice(undefined);
+    setEmoteOpen(true);
+  };
+
+  const sendEmote = (id: EmoteId, to?: string) => {
+    if (!emoteAllowed()) {
+      setEmoteNotice("发得太快了，歇一会儿再发");
+      return;
+    }
+    setEmoteNotice(undefined);
+    showEmote({ id, from: state.myPlayerId, to, local: true });
+    void onEmote(to ? { id, to } : { id });
+    // A throw keeps the panel open for another one; the rest are one-offs.
+    if (!to) setEmoteOpen(false);
   };
 
   const toggleFourColor = () => {
@@ -1837,6 +1934,49 @@ export function PokerTableView({
             </button>
           )}
 
+          {me && (
+            <button
+              type="button"
+              onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
+              title="表情与互动"
+              aria-label="表情与互动"
+              aria-expanded={emoteOpen}
+              className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+                emoteOpen ? "bg-amber-500/25 text-amber-100" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+              }`}
+            >
+              <Smile className="h-4 w-4 text-amber-300" />
+              <span className="hidden 2xl:inline">表情</span>
+            </button>
+          )}
+
+          {onOpenSeason && (
+            <button
+              type="button"
+              onClick={onOpenSeason}
+              title="赛季排行榜"
+              aria-label="赛季排行榜"
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <Trophy className="h-4 w-4 text-amber-400" />
+              <span className="hidden 2xl:inline">赛季榜</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFeltFollow}
+            title={feltFollow ? "桌布颜色跟随筹码领先者（点一下固定为经典绿）" : "桌布固定为经典绿（点一下改为跟随筹码领先者）"}
+            aria-label="桌布颜色"
+            aria-pressed={feltFollow}
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+              feltFollow ? "bg-slate-800 text-slate-200 hover:bg-slate-700" : "bg-slate-800/60 text-slate-400 hover:bg-slate-700"
+            }`}
+          >
+            <PaintBucket className="h-4 w-4" style={{ color: colorStyle(feltColor).accent }} />
+            <span className="hidden 2xl:inline">{feltFollow ? "桌布随领先者" : "经典桌布"}</span>
+          </button>
+
           <button
             type="button"
             onClick={toggleFourColor}
@@ -1961,7 +2101,10 @@ export function PokerTableView({
             type="button"
             aria-label="更多操作"
             aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={() => {
+              setEmoteOpen(false);
+              setMenuOpen((v) => !v);
+            }}
             className={`rounded-xl p-2 ${menuOpen ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-200"}`}
           >
             <Ellipsis className="h-4 w-4" />
@@ -2011,11 +2154,18 @@ export function PokerTableView({
                 isHost
                   ? { key: "settings", icon: Settings, label: "房间设置", run: () => setShowSettings(true) }
                   : null,
+                onOpenSeason ? { key: "season", icon: Trophy, label: "赛季排行榜", run: onOpenSeason } : null,
                 {
                   key: "deck",
                   icon: Palette,
                   label: fourColor ? "改用双色牌" : "改用四色牌",
                   run: toggleFourColor,
+                },
+                {
+                  key: "felt",
+                  icon: PaintBucket,
+                  label: feltFollow ? "桌布固定为经典绿" : "桌布跟随筹码领先者",
+                  run: toggleFeltFollow,
                 },
                 { key: "ledger", icon: History, label: "战绩流水", run: handleOpenLedger },
                 { key: "replays", icon: Film, label: "Demo 回放", run: handleOpenReplays },
@@ -2050,7 +2200,44 @@ export function PokerTableView({
             </div>
           </>
         )}
+        {emoteOpen && me && wideHeader && (
+          <EmotePicker
+            players={state.players}
+            myPlayerId={state.myPlayerId}
+            target={emoteTarget}
+            onTarget={setEmoteTarget}
+            onSend={sendEmote}
+            muted={emotesMuted}
+            onToggleMuted={() => {
+              setEmotesMuted((m) => {
+                saveEmotesMuted(!m);
+                return !m;
+              });
+            }}
+            notice={emoteNotice}
+            onClose={() => setEmoteOpen(false)}
+          />
+        )}
       </header>
+      {emoteOpen && me && !wideHeader && (
+        <EmotePicker
+          sheet
+          players={state.players}
+          myPlayerId={state.myPlayerId}
+          target={emoteTarget}
+          onTarget={setEmoteTarget}
+          onSend={sendEmote}
+          muted={emotesMuted}
+          onToggleMuted={() => {
+            setEmotesMuted((m) => {
+              saveEmotesMuted(!m);
+              return !m;
+            });
+          }}
+          notice={emoteNotice}
+          onClose={() => setEmoteOpen(false)}
+        />
+      )}
 
       {/* Main Content */}
       <div
@@ -2076,13 +2263,28 @@ export function PokerTableView({
               )}
             </div>
           )}
+          {/* Narrow screens: the header has no room for it, so emotes open from the table's corner. */}
+          {me && !wideHeader && (
+            <button
+              type="button"
+              aria-label="表情与互动"
+              aria-expanded={emoteOpen}
+              onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
+              className="absolute bottom-2 left-2 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/40 bg-slate-900/85 text-amber-300 shadow-lg backdrop-blur-sm active:scale-95"
+            >
+              <Smile className="h-5 w-5" />
+            </button>
+          )}
           <div
             ref={tableRef}
             className="relative w-full max-w-5xl h-full min-h-[440px] sm:min-h-[520px] max-h-[820px] short:min-h-0 tight:min-h-0"
           >
             {/* Felt Oval */}
             <div className="poker-rail absolute inset-x-[7%] inset-y-[14%] rounded-[999px] p-3 sm:p-5">
-              <div className="poker-felt relative h-full w-full rounded-[999px] border border-emerald-300/25 flex flex-col items-center justify-center px-6 lg:pb-14 text-center">
+              <div
+                className="poker-felt relative h-full w-full rounded-[999px] border flex flex-col items-center justify-center px-6 lg:pb-14 text-center"
+                style={feltStyle}
+              >
                 {/* Pot row + board. Only these take space, and their size is fixed for the whole
                     hand; the column is shifted/scaled to clear the seats (see fitCenter). */}
                 <div
@@ -2302,6 +2504,13 @@ export function PokerTableView({
                   handNumber={state.handNumber}
                   motion={motionFor(slot.seatIndex, slot.player?.playerId)}
                   handHint={slot.seatIndex === me?.seatIndex ? state.handHint : undefined}
+                  equity={slot.player ? state.equity?.[slot.player.playerId] : undefined}
+                  equityDelay={equityDelay}
+                  onSelect={
+                    slot.player && me && !slot.player.leaving
+                      ? () => openEmotes(slot.player!.playerId === state.myPlayerId ? null : slot.player!.playerId)
+                      : undefined
+                  }
                   pendingLabel={
                     slot.player?.playerId === state.myPlayerId
                       ? pending?.label
@@ -2313,6 +2522,7 @@ export function PokerTableView({
             ))}
 
             <TableFx state={state} transition={transition} geom={geom} animate={animate} />
+            <EmoteLayer geom={geom} players={state.players} myPlayerId={state.myPlayerId} muted={emotesMuted} />
           </div>
         </main>
 

@@ -4,6 +4,7 @@ import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
 import { RollingNumber } from "./fx/RollingNumber";
+import { colorStyle } from "../theme";
 
 export interface SeatMotion {
   /** Cards mounting from now on may animate (false on the very first render of the table). */
@@ -42,6 +43,12 @@ interface SeatBadgeProps {
   motion: SeatMotion;
   /** Your own hand in words ("一对 K · 同花听牌"), shown on your nameplate. */
   handHint?: string;
+  /** All-in runout: this hand's chance to win from here (percent). */
+  equity?: number;
+  /** When it may show (after the board cards it is about, ms). */
+  equityDelay?: number;
+  /** Tapping the nameplate (emotes: throw something at them, or pick one for yourself). */
+  onSelect?: () => void;
   onKick?: (playerId: string) => void;
 }
 
@@ -64,6 +71,9 @@ export function SeatBadge({
   pendingLabel,
   motion,
   handHint,
+  equity,
+  equityDelay = 0,
+  onSelect,
   onKick,
 }: SeatBadgeProps) {
   if (!player) {
@@ -157,6 +167,11 @@ export function SeatBadge({
 
       {/* Player nameplate */}
       <div
+        role={onSelect ? "button" : undefined}
+        tabIndex={onSelect ? 0 : undefined}
+        title={onSelect ? (isSelf ? "发表情" : `和 ${player.nickname} 互动`) : undefined}
+        onClick={onSelect}
+        onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && onSelect() : undefined}
         style={
           isWinner
             ? {
@@ -169,7 +184,7 @@ export function SeatBadge({
           compact && !isSelf
             ? "w-24 sm:w-36 short:w-24 px-2 py-1.5"
             : "w-30 sm:w-44 short:w-28 px-3 py-2 short:px-2 short:py-1.5"
-        } rounded-2xl border-2 shadow-xl backdrop-blur-md transition duration-300 ${
+        } rounded-2xl border-2 shadow-xl backdrop-blur-md transition duration-300 ${onSelect ? "cursor-pointer" : ""} ${
           isActive
             ? "border-amber-400 bg-slate-900/95 active-turn-glow"
             : isWinner
@@ -190,6 +205,16 @@ export function SeatBadge({
           >
             <Trophy className={wonBB >= 25 ? "h-3.5 w-3.5" : "h-3 w-3"} />
             {wonBB >= 25 && winAmount > 0 ? `暴赢 +${winAmount}` : "获胜"}
+          </span>
+        )}
+        {/* Avatar on the corner: no room is taken from the name. */}
+        {(player.avatar || player.color) && (
+          <span
+            aria-hidden
+            className="absolute -left-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 bg-slate-900 text-[13px] font-bold leading-none text-white shadow-md"
+            style={{ borderColor: colorStyle(player.color).accent }}
+          >
+            {player.avatar ?? [...player.nickname][0]}
           </span>
         )}
         {!isWinner && isSelf && handHint && !player.handName && !isFolded && (
@@ -264,7 +289,10 @@ export function SeatBadge({
               <button
                 type="button"
                 title="移出房间"
-                onClick={() => onKick(player.playerId)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onKick(player.playerId);
+                }}
                 // Compact nameplates have no room for it in the row: it sits on the corner.
                 className={
                   compact && !isSelf
@@ -300,6 +328,19 @@ export function SeatBadge({
           ) : player.away ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-amber-300">
               暂离中
+            </span>
+          ) : equity !== undefined ? (
+            <span
+              key={equity}
+              title={`胜率 ${equity}%：全下后赢下底池的机会（按大家都看得到的牌算）`}
+              style={{ "--delay": `${equityDelay}ms` } as CSSProperties}
+              className={`fx-fade-up shrink-0 whitespace-nowrap rounded-md bg-black/35 px-1 text-[10px] sm:text-xs short:text-[10px] font-extrabold tabular-nums ${
+                equity >= 50 ? "text-emerald-300" : equity >= 20 ? "text-amber-300" : "text-rose-300"
+              }`}
+            >
+              {/* Small nameplates: just the number. */}
+              {compact && !isSelf ? "" : "胜率 "}
+              {equity}%
             </span>
           ) : player.lastAction ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-200">

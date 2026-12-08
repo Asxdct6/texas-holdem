@@ -1,4 +1,5 @@
 /** Accounts: talks to /api/auth and /api/admin (the session lives in an HttpOnly cookie). */
+import type { PlayerColor, SeasonOverview, SeasonView } from "@holdem/shared";
 
 export interface AuthUser {
   id: string;
@@ -6,6 +7,9 @@ export interface AuthUser {
   isAdmin: boolean;
   /** A shared entrance: each device picks its own nickname and sits as a guest. */
   isShared?: boolean;
+  /** Personal accounts' look at the table (shared entrances keep the default). */
+  avatar?: string;
+  color?: PlayerColor;
 }
 
 export interface InviteInfo {
@@ -86,6 +90,10 @@ export const authApi = {
     api<{ user: AuthUser }>("POST", "/api/admin/shared", { name, password }),
   setSharedPassword: (id: string, password: string) =>
     api<object>("POST", `/api/admin/users/${encodeURIComponent(id)}/password`, { password }),
+  updateProfile: (patch: { avatar?: string | null; color?: PlayerColor | null }) =>
+    api<{ user: AuthUser }>("PATCH", "/api/auth/profile", patch),
+  season: () => api<SeasonOverview>("GET", "/api/season"),
+  startSeason: (name: string) => api<{ season: SeasonView }>("POST", "/api/admin/season", { name }),
   resetLink: (id: string) =>
     api<{ code: string; expiresAt: number; userName: string }>(
       "POST",

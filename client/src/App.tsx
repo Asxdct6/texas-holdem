@@ -4,6 +4,7 @@ import type {
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
+  EmotePayload,
   HandDemo,
   HandDemoSummary,
   JoinRoomPayload,
@@ -26,6 +27,7 @@ import { AdminPanel, ChangePasswordModal } from "./components/AccountModals";
 import { LinkScreen, LoginScreen, Splash } from "./components/AuthScreens";
 import { Lobby } from "./components/Lobby";
 import { PokerTableView } from "./components/PokerTableView";
+import { ProfileModal, SeasonModal } from "./components/SocialModals";
 
 const REQUEST_TIMEOUT_MS = 10000;
 
@@ -144,19 +146,31 @@ export function App() {
         />
       );
     case "in":
-      return <GameApp account={auth.user} onSignedOut={signedOut} />;
+      return (
+        <GameApp
+          account={auth.user}
+          onSignedOut={signedOut}
+          onAccountChanged={(user) => {
+            cacheUser(user);
+            setAuth({ status: "in", user });
+          }}
+        />
+      );
   }
 }
 
 function GameApp({
   account,
   onSignedOut,
+  onAccountChanged,
 }: {
   /** null: accounts are off on this server (guests pick a nickname). */
   account: AuthUser | null;
   onSignedOut: (notice?: string) => void;
+  /** The account's own details changed (avatar, colour). */
+  onAccountChanged: (user: AuthUser) => void;
 }) {
-  const [accountModal, setAccountModal] = useState<"admin" | "password" | null>(null);
+  const [accountModal, setAccountModal] = useState<"admin" | "password" | "profile" | "season" | null>(null);
   const [certExpiresAt, setCertExpiresAt] = useState<number | null>(null);
   const [roomState, setRoomState] = useState<RoomStateView | null>(null);
   const [rooms, setRooms] = useState<RoomListItem[]>([]);
@@ -528,6 +542,8 @@ function GameApp({
           onFetchLedger={handleFetchLedger}
           onFetchDemos={handleFetchDemos}
           onFetchDemo={handleFetchDemo}
+          onEmote={(payload: EmotePayload) => emitChecked("room:emote", payload)}
+          onOpenSeason={account ? () => setAccountModal("season") : undefined}
         />
       ) : (
         <Lobby
@@ -540,6 +556,9 @@ function GameApp({
           roomsLoading={roomsLoading}
           onRefreshRooms={fetchRooms}
           onOpenAdmin={() => setAccountModal("admin")}
+          // A shared entrance is many people: it keeps the default look.
+          onOpenProfile={account && !account.isShared ? () => setAccountModal("profile") : undefined}
+          onOpenSeason={account ? () => setAccountModal("season") : undefined}
           // A shared entrance's password is the admins' to change.
           onChangePassword={account?.isShared ? undefined : () => setAccountModal("password")}
           onLogout={handleLogout}
@@ -555,6 +574,12 @@ function GameApp({
       )}
       {account && accountModal === "password" && (
         <ChangePasswordModal user={account} onClose={() => setAccountModal(null)} />
+      )}
+      {account && accountModal === "profile" && (
+        <ProfileModal user={account} onSaved={onAccountChanged} onClose={() => setAccountModal(null)} />
+      )}
+      {account && accountModal === "season" && (
+        <SeasonModal me={account} onClose={() => setAccountModal(null)} />
       )}
     </div>
   );
