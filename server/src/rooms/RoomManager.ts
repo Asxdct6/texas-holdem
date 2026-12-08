@@ -9,10 +9,12 @@ import type {
   HandDemo,
   HandDemoSummary,
   JoinRoomPayload,
+  LeavePayload,
   PlayerActionPayload,
   PreActionPayload,
   RebuyPayload,
   ReconnectPayload,
+  ResumedEvent,
   RevealHandPayload,
   RoomConfig,
   RoomLedgerView,
@@ -231,13 +233,16 @@ export class RoomManager {
       // A page coming back to its seat says so in the packet that opens the connection
       // (handshake auth), so the table arrives one round trip sooner than after a separate
       // room:reconnect. That request still follows and finds the seat already taken back.
-      const resume = (socket.handshake.auth as { resume?: ReconnectPayload } | undefined)?.resume;
+      const auth = socket.handshake.auth as { resume?: ReconnectPayload; claim?: boolean } | undefined;
+      const resume = auth?.resume;
       if (resume) {
         try {
           this.reattach(socket, resume);
         } catch {
           // The room:reconnect right after reports why (room closed, session ended...).
         }
+      } else if (auth?.claim) {
+        this.safely("claim", () => this.claimEmptySeat(socket));
       }
     }
 
@@ -362,41 +367,26 @@ export class RoomManager {
 
     this.handle<ReconnectPayload>(socket, "room:reconnect", (payload) => this.reattach(socket, payload));
 
-    this.handle<unknown>(socket, "room:leave", (): BasicAck => {
+    this.handle<LeavePayload | undefined>(socket, "room:leave", (payload): BasicAck => {
       const meta = this.socketMeta.get(socket.id);
-      if (!meta) return { ok: true };
-
-      const ctx = this.rooms.get(meta.roomCode);
-      this.unbindSocket(socket);
-      if (!ctx) return { ok: true };
-
-      // Remove session token so they cannot reconnect after intentional leave
-      for (const [tok, pId] of ctx.sessions.entries()) {
-        if (pId === meta.playerId) {
-          ctx.sessions.delete(tok);
-        }
+      if (meta) {
+        const ctx = this.rooms.get(meta.roomCode);
+        this.unbindSocket(socket);
+        if (ctx) this.removeSeat(ctx, meta.playerId);
+        return { ok: true };
       }
-      ctx.playerSockets.delete(meta.playerId);
-      ctx.table.removePlayer(meta.playerId);
-      ctx.lastActivityAt = Date.now();
-
-      const hasHuman = ctx.table
-        .getOrderedPlayers()
-        .some((p) => !p.isBot && !p.leaving);
-      if (!hasHuman) {
-        if (ctx.table.roomCode === DEFAULT_ROOM_CODE) {
-          this.resetDefaultRoom(ctx);
-        } else {
-          this.clearRoomTimers(ctx);
-          this.rooms.delete(ctx.table.roomCode);
-        }
-        this.scheduleSave();
-        this.broadcastRoomList();
-      } else {
-        this.syncTimersAfterStateChange(ctx);
-        this.broadcastRoom(ctx);
-        socket.emit("room:list", this.listRooms());
+      // A leave this page could not get through at the time (offline, or no answer), sent again
+      // with the seat's token. It only takes away a seat nobody is sitting at now: if another
+      // device has taken the seat back since, that device decides.
+      const ctx = this.rooms.get((payload?.roomCode ?? "").trim().toUpperCase());
+      const playerId = ctx?.sessions.get(payload?.sessionToken ?? "");
+      const player = playerId ? ctx?.table.getPlayer(playerId) : undefined;
+      if (!ctx || !playerId || !player || player.leaving) return { ok: true };
+      if (player.connected || ctx.playerSockets.has(playerId)) return { ok: true };
+      if (identityOf(socket).user && player.userId && player.userId !== seatOwner(socket)?.id) {
+        return { ok: true };
       }
+      this.removeSeat(ctx, playerId);
       return { ok: true };
     });
 
@@ -797,6 +787,69 @@ export class RoomManager {
     const check = this.options.guestName ?? sanitizeNickname;
     const nickname = check(rawNickname);
     return user ? { nickname, guest: true } : { nickname };
+  }
+
+  /** Takes a player off the table for good: their tokens stop working; an empty room closes. */
+  private removeSeat(ctx: RoomContext, playerId: string): void {
+    for (const [tok, pId] of ctx.sessions.entries()) {
+      if (pId === playerId) ctx.sessions.delete(tok);
+    }
+    ctx.playerSockets.delete(playerId);
+    ctx.table.removePlayer(playerId);
+    ctx.lastActivityAt = Date.now();
+
+    const hasHuman = ctx.table
+      .getOrderedPlayers()
+      .some((p) => !p.isBot && !p.leaving);
+    if (!hasHuman) {
+      if (ctx.table.roomCode === DEFAULT_ROOM_CODE) {
+        this.resetDefaultRoom(ctx);
+      } else {
+        this.clearRoomTimers(ctx);
+        this.rooms.delete(ctx.table.roomCode);
+      }
+      this.scheduleSave();
+      this.broadcastRoomList();
+    } else {
+      // The room list goes to every page in the lobby, the one that just left included.
+      this.syncTimersAfterStateChange(ctx);
+      this.broadcastRoom(ctx);
+    }
+  }
+
+  /**
+   * A signed-in page with no room session of its own (signed in again, another browser) asks, on
+   * its first connection, for its account's seat. If that seat is sitting empty (nobody connected
+   * to it), put the page back on it and hand over a session for it, so signing in again brings
+   * you back to your game. A seat another device is using is left alone: the lobby offers to
+   * take it over instead.
+   */
+  private claimEmptySeat(socket: Socket): void {
+    const account = seatOwner(socket);
+    if (!account) return;
+    let found: { ctx: RoomContext; player: InternalPlayer } | undefined;
+    for (const ctx of this.rooms.values()) {
+      const player = ctx.table.getOrderedPlayers().find((p) => p.userId === account.id && !p.leaving);
+      if (!player || player.connected || ctx.playerSockets.has(player.playerId)) continue;
+      if (!found || ctx.lastActivityAt > found.ctx.lastActivityAt) found = { ctx, player };
+    }
+    if (!found) return;
+    const { ctx, player } = found;
+    const sessionToken = randomBytes(24).toString("hex");
+    ctx.sessions.set(sessionToken, player.playerId);
+    player.connected = true;
+    player.avatar = account.avatar;
+    player.color = account.color;
+    ctx.lastActivityAt = Date.now();
+    this.bindSocketToPlayer(socket, ctx, player.playerId);
+    const resumed: ResumedEvent = {
+      roomCode: ctx.table.roomCode,
+      playerId: player.playerId,
+      sessionToken,
+      nickname: player.nickname,
+    };
+    socket.emit("room:resumed", resumed);
+    this.broadcastRoom(ctx);
   }
 
   /** Puts a returning page back on its seat (room:reconnect, or the handshake's resume). */
