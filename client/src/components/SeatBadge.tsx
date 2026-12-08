@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Bot, Crown, Eye, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
+import { Bot, Coffee, Crown, Eye, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
 import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
@@ -42,9 +42,6 @@ interface SeatBadgeProps {
   motion: SeatMotion;
   /** Your own hand in words ("一对 K · 同花听牌"), shown on your nameplate. */
   handHint?: string;
-  showHandAction?: "showdown" | "preselect" | null;
-  showHandActive?: boolean;
-  onRevealHand?: (reveal: boolean) => void;
   onKick?: (playerId: string) => void;
 }
 
@@ -67,9 +64,6 @@ export function SeatBadge({
   pendingLabel,
   motion,
   handHint,
-  showHandAction,
-  showHandActive,
-  onRevealHand,
   onKick,
 }: SeatBadgeProps) {
   if (!player) {
@@ -122,33 +116,10 @@ export function SeatBadge({
       {/* Fixed height (the tallest thing it can hold), so a seat never changes size when cards
           are dealt, folded or turned over: the table layout around it stays put. */}
       <div
-        className={`relative mb-1 flex items-center justify-center gap-1 ${
+        className={`mb-1 flex items-center justify-center gap-1 ${
           isSelf ? "h-26 sm:h-31 short:mb-0 short:h-17 tight:h-20" : "h-13 sm:h-20 short:-mb-2 short:h-13"
         }`}
       >
-        {isSelf && showHandAction && onRevealHand && (
-          <button
-            type="button"
-            disabled={showHandAction === "showdown" && Boolean(showHandActive)}
-            onClick={() =>
-              onRevealHand(showHandAction === "showdown" ? true : !showHandActive)
-            }
-            className={`hidden sm:inline-flex absolute left-full top-1/2 z-20 ml-2.5 -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-lg transition ${
-              showHandActive
-                ? "border-sky-400/60 bg-sky-500/25 text-sky-100"
-                : "border-sky-400/75 bg-sky-600/95 text-white hover:bg-sky-500"
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            {showHandAction === "showdown"
-              ? showHandActive
-                ? "已亮牌"
-                : "展示手牌"
-              : showHandActive
-                ? "已预约亮牌"
-                : "结束后亮牌"}
-          </button>
-        )}
         {player.holeCards && player.holeCards.length > 0 ? (
           player.holeCards.map((c, idx) => (
             <Enter
@@ -249,25 +220,20 @@ export function SeatBadge({
                 游客
               </span>
             )}
-            {player.away && (
-              <span
-                title="暂离游戏：自动过牌/弃牌，下局暂不发牌"
-                className="shrink-0 rounded border border-amber-400/40 bg-amber-500/20 px-1 text-[9px] font-bold leading-4 text-amber-200"
-              >
-                暂离
-              </span>
-            )}
-            {player.showCards && (
-              <span
-                title={isSelf && player.holeCards?.length ? "已亮牌 / 本局结束后亮牌" : "已主动亮牌展示"}
-                className="shrink-0 rounded border border-sky-400/40 bg-sky-500/20 px-1 text-[9px] font-bold leading-4 text-sky-200"
-              >
-                亮牌
-              </span>
-            )}
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
+            {/* Away / showing cards: icons, not word tags, so the name keeps its room. */}
+            {player.away && (
+              <span title="暂离中：自动过牌/弃牌，下局暂不发牌">
+                <Coffee className="h-3.5 w-3.5 text-amber-300" />
+              </span>
+            )}
+            {player.showCards && (
+              <span title={isSelf && player.holeCards?.length ? "已亮牌 / 本局结束后亮牌" : "主动亮牌"}>
+                <Eye className="h-3.5 w-3.5 text-sky-300" />
+              </span>
+            )}
             {player.leaving ? (
               <span title="已离开，本局结束后离座">
                 <LogOut className="h-3.5 w-3.5 text-slate-400" />
@@ -331,13 +297,13 @@ export function SeatBadge({
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-400">
               已离开
             </span>
-          ) : player.lastAction ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-200">
-              {player.lastAction}
-            </span>
           ) : player.away ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-amber-300">
               暂离中
+            </span>
+          ) : player.lastAction ? (
+            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-200">
+              {player.lastAction}
             </span>
           ) : null}
         </div>
