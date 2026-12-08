@@ -1,3 +1,5 @@
+import type { PlayerColor } from "./social.js";
+
 export type Suit = "s" | "h" | "d" | "c";
 export type Rank =
   | "2"
@@ -176,6 +178,9 @@ export interface PublicPlayerView {
   showCards?: boolean;
   /** Came in through a shared entrance and picked this nickname (not a personal account). */
   guest?: boolean;
+  /** The account's avatar and colour (personal accounts only; see social.ts). */
+  avatar?: string;
+  color?: PlayerColor;
 }
 
 export interface PotView {
@@ -212,6 +217,15 @@ export interface MatchPlayerStat {
   isChampion: boolean;
 }
 
+/** One "本场之最" award: who stood out in the match, and how. */
+export interface MatchHighlight {
+  key: "biggest_pot" | "steals" | "suckout" | "best_hand" | "streak" | "aggressor" | "worst_hand";
+  playerId: string;
+  nickname: string;
+  /** e.g. "第 12 局赢下 2,400" */
+  detail: string;
+}
+
 export interface MatchSettlement {
   reason: "last_survivor" | "player_busted" | "host_ended";
   endedAt: number;
@@ -220,6 +234,7 @@ export interface MatchSettlement {
   championPlayerId?: string;
   championName?: string;
   standings: MatchPlayerStat[];
+  highlights?: MatchHighlight[];
 }
 
 export interface RoomStateView {
@@ -257,6 +272,12 @@ export interface RoomStateView {
    * when the room has `showHandHints` on.
    */
   handHint?: string;
+  /**
+   * All-in with the hands face up and no betting left: each remaining player's chance (whole
+   * percent, ties counted as shares) of winning from here, on the flop and the turn. Worked out
+   * from what everyone at the table can see.
+   */
+  equity?: Record<string, number>;
 }
 
 export interface LedgerDelta {

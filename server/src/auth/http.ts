@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server, Socket } from "socket.io";
 import { AuthError, SESSION_TTL_MS, type AuthService, type PublicUser } from "./AuthService.js";
+import type { SeasonStore } from "../storage/seasons.js";
 
 export const SESSION_COOKIE = "holdem_sid";
 
@@ -69,6 +70,10 @@ export interface AuthRoutesOptions {
   onSessionsEnded(match: { userId?: string; sessionId?: string }): void;
   /** Extra fields for the admin overview (e.g. certificate expiry). */
   adminExtras?: () => Record<string, unknown>;
+  /** A player changed their avatar or colour: show it at their seat. */
+  onProfileChanged?(user: PublicUser): void;
+  /** The season leaderboard (GET /season; admins start the next season). */
+  seasons?: SeasonStore;
 }
 
 /** /api/auth/* and /api/admin/*. Without an AuthService, /api/auth/me says accounts are off. */
@@ -193,6 +198,34 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
       return {};
     }),
   );
+
+  router.patch(
+    "/auth/profile",
+    wrap((req, res) => {
+      const a = signedIn(req, res);
+      const user = auth.updateProfile(a.user.id, { avatar: req.body?.avatar, color: req.body?.color });
+      opts.onProfileChanged?.(user);
+      return { user };
+    }),
+  );
+
+  const seasons = opts.seasons;
+  if (seasons) {
+    router.get(
+      "/season",
+      wrap((req, res) => {
+        signedIn(req, res);
+        return seasons.overview((userId) => auth.profileOf(userId));
+      }),
+    );
+    router.post(
+      "/admin/season",
+      wrap((req, res) => {
+        admin(req, res);
+        return { season: seasons.startNewSeason(req.body?.name) };
+      }),
+    );
+  }
 
   router.get(
     "/admin/overview",

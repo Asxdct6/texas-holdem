@@ -4,7 +4,9 @@ import type {
   AvailableActions,
   Card,
   HandDemo,
+  MatchHighlight,
   MatchSettlement,
+  PlayerColor,
   PlayerStatus,
   PotView,
   PreAction,
@@ -16,6 +18,7 @@ import type {
   Street,
 } from "@holdem/shared";
 import { createDeck, shuffleDeck } from "./deck.js";
+import { boardEquity } from "./equity.js";
 import { GameError } from "./errors.js";
 import { bestFiveCards, describeLiveHand, evaluateSevenCards } from "./evaluator.js";
 import { calculatePots, distributePotChips } from "./pots.js";
@@ -57,6 +60,47 @@ export interface InternalPlayer {
   userId?: string;
   /** Sat down through a shared entrance under a nickname of their own (shown as 游客). */
   guest?: boolean;
+  /** The account's avatar and colour (personal accounts). */
+  avatar?: string;
+  color?: PlayerColor;
+}
+
+/** What a player did in the current match, for the "本场之最" awards. */
+export interface MatchStatAcc {
+  /** Largest amount collected in one hand. */
+  biggestPot?: { amount: number; hand: number };
+  /** Hands won with everyone else folding. */
+  steals: number;
+  /** Strongest hand shown down (lower score is stronger). */
+  bestHand?: { score: number; category: number; name: string; hand: number };
+  /** Won a showdown after being behind: the lowest chance they had on the way (percent). */
+  suckout?: { equity: number; hand: number };
+  streak: number;
+  maxStreak: number;
+  /** Bets and raises. */
+  aggression: number;
+  /** Most chips lost in one hand. */
+  worstHand?: { amount: number; hand: number };
+}
+
+/** A personal account's result in one finished hand, for the season leaderboard. */
+export interface SeasonHandResult {
+  userId: string;
+  name: string;
+  delta: number;
+  won: boolean;
+}
+
+/** What one settlement adds to a personal account's season record (hands are counted as they end). */
+export interface SeasonMatchResult {
+  userId: string;
+  name: string;
+  /** First time this match is counted for them (a match can be settled again after more hands). */
+  newMatch: boolean;
+  /** Became the champion in this settlement. */
+  newTitle: boolean;
+  /** The whole match's result so far, for the season's best single match. */
+  matchNet: number;
 }
 
 export interface HandFinishedEvent {
@@ -70,6 +114,11 @@ export interface HandFinishedEvent {
   }>;
   winnerIds: string[];
   replay?: HandDemo;
+  /**
+   * Personal accounts' results, when at least two people (not bots) were dealt in: a hand against
+   * bots alone does not count towards the season.
+   */
+  seasonHands?: SeasonHandResult[];
 }
 
 export interface TableHooks {
@@ -126,10 +175,22 @@ export class PokerTable {
     totalBuyIn: number;
     handsPlayed: number;
     handsWon: number;
+    userId?: string;
   }> = [];
   public showdownResults?: ShowdownWinnerView[];
   public matchResult?: MatchSettlement;
   public logs: ActionLogEntry[] = [];
+  /** Per player, for the "本场之最" awards; starts over with each new match (resetGame). */
+  public matchStats: Record<string, MatchStatAcc> = {};
+  /**
+   * Players whose season record already counts the current match (it can be settled again after
+   * more hands are played), and whether as its champion.
+   */
+  public seasonCounted: Record<string, { champion: boolean }> = {};
+  /** All-in runout: each hand's chance to win on the current board (see boardEquity). */
+  public runoutEquity?: Record<string, number>;
+  /** This hand's lowest runout chance per player (a win from behind is a "suckout"). */
+  public handEquityLow: Record<string, number> = {};
 
   private deck: Card[] = [];
   private logSeq = 0;
@@ -447,6 +508,7 @@ export class PokerTable {
       totalBuyIn: p.totalBuyIn,
       handsPlayed: p.handsPlayed,
       handsWon: p.handsWon,
+      userId: p.userId,
     };
     if (existing) {
       Object.assign(existing, snapshot);
@@ -557,6 +619,10 @@ export class PokerTable {
     this.streetRaiseVersion = 1;
     this.deck = [];
     this.replayFrames = [];
+    this.matchStats = {};
+    this.seasonCounted = {};
+    this.runoutEquity = undefined;
+    this.handEquityLow = {};
 
     for (const p of this.playersBySeat.values()) {
       p.chips = this.config.startingChips;
@@ -741,6 +807,7 @@ export class PokerTable {
     this.streetRaiseVersion = 1;
     this.deck = [];
     this.replayFrames = [];
+    this.runoutEquity = undefined;
 
     for (const p of this.playersBySeat.values()) {
       p.status = p.chips <= 0 || p.away ? "sitting_out" : "sitting";
@@ -807,6 +874,8 @@ export class PokerTable {
         isChampion: Boolean(champion && p.playerId === champion.playerId),
       })),
     };
+    const highlights = this.matchHighlights(sorted);
+    if (highlights.length > 0) settlement.highlights = highlights;
     this.matchResult = settlement;
     this.addLog(
       reason === "last_survivor" && champion
@@ -874,6 +943,8 @@ export class PokerTable {
     this.showdownResults = undefined;
     this.matchResult = undefined;
     this.departedParticipants = [];
+    this.runoutEquity = undefined;
+    this.handEquityLow = {};
     this.currentHighestBet = 0;
     this.lastFullRaiseIncrement = this.currentBigBlind;
     this.streetRaiseVersion = 1;
@@ -1133,6 +1204,7 @@ export class PokerTable {
           }
         }
         player.lastActedRaiseVersion = this.streetRaiseVersion;
+        this.statsOf(player.playerId).aggression += 1;
 
         if (player.chips === 0) {
           player.status = "allin";
@@ -1347,6 +1419,7 @@ export class PokerTable {
       // Nobody left to make a decision this hand.
       this.clearAllPreActions();
       this.activeSeat = null;
+      this.updateRunoutEquity();
       if (!stepByStepRunout) {
         while ((this.street as Street) !== "showdown") {
           if ((this.street as Street) === "river") {
@@ -1376,6 +1449,28 @@ export class PokerTable {
       this.resolveShowdown();
     } else {
       this.dealNextStreet();
+      this.updateRunoutEquity();
+    }
+  }
+
+  /**
+   * All-in runout (no one left to act, hands face up): works out each hand's chance on the board as
+   * it now stands, for everyone to see, and keeps each player's lowest chance of the hand.
+   */
+  private updateRunoutEquity(): void {
+    this.runoutEquity = undefined;
+    if (this.activeSeat !== null || (this.street !== "flop" && this.street !== "turn")) return;
+    const hands: Record<string, Card[]> = {};
+    for (const p of this.getOrderedPlayers()) {
+      if ((p.status === "playing" || p.status === "allin") && p.holeCards.length === 2) {
+        hands[p.playerId] = p.holeCards;
+      }
+    }
+    const eq = boardEquity(hands, this.communityCards);
+    if (!eq) return;
+    this.runoutEquity = eq;
+    for (const [id, v] of Object.entries(eq)) {
+      this.handEquityLow[id] = Math.min(this.handEquityLow[id] ?? 100, v);
     }
   }
 
@@ -1472,6 +1567,10 @@ export class PokerTable {
       },
     ];
 
+    this.runoutEquity = undefined;
+    this.recordHandStats(new Map([[survivor.playerId, totalPot]]));
+    this.statsOf(survivor.playerId).steals += 1;
+
     const msg = `${survivor.nickname} 独赢底池 ${totalPot}（其余玩家弃牌）`;
     this.addLog(msg, "win");
     this.logPreselectedReveals();
@@ -1490,7 +1589,7 @@ export class PokerTable {
 
     const evalByPlayerId = new Map<
       string,
-      { score: number; handName: string }
+      { score: number; category: number; handName: string }
     >();
     for (const p of nonFolded) {
       const res = evaluateSevenCards(p.holeCards, this.communityCards);
@@ -1498,6 +1597,7 @@ export class PokerTable {
       p.bestCards = bestFiveCards(p.holeCards, this.communityCards);
       evalByPlayerId.set(p.playerId, {
         score: res.score,
+        category: res.category,
         handName: res.handName,
       });
     }
@@ -1570,6 +1670,30 @@ export class PokerTable {
       if (p) p.handsWon += 1;
     }
 
+    this.runoutEquity = undefined;
+    const collected = new Map<string, number>();
+    for (const r of results) {
+      for (const [id, amt] of Object.entries(r.payouts)) {
+        collected.set(id, (collected.get(id) ?? 0) + amt);
+      }
+    }
+    this.recordHandStats(collected);
+    for (const p of nonFolded) {
+      const st = this.statsOf(p.playerId);
+      const ev = evalByPlayerId.get(p.playerId)!;
+      if (!st.bestHand || ev.score < st.bestHand.score) {
+        st.bestHand = { score: ev.score, category: ev.category, name: ev.handName, hand: this.handNumber };
+      }
+    }
+    // Won the main pot after being behind during the all-in.
+    for (const id of results[0]?.winnerIds ?? []) {
+      const low = this.handEquityLow[id];
+      const st = this.statsOf(id);
+      if (low !== undefined && low < 50 && (!st.suckout || low < st.suckout.equity)) {
+        st.suckout = { equity: low, hand: this.handNumber };
+      }
+    }
+
     this.street = "showdown";
     this.activeSeat = null;
     this.turnDeadline = null;
@@ -1640,6 +1764,117 @@ export class PokerTable {
     }
   }
 
+  private statsOf(playerId: string): MatchStatAcc {
+    return (this.matchStats[playerId] ??= { steals: 0, streak: 0, maxStreak: 0, aggression: 0 });
+  }
+
+  /** After a hand's pots are paid: `collected` is what each winner took. */
+  private recordHandStats(collected: Map<string, number>): void {
+    for (const p of this.getOrderedPlayers()) {
+      // Dealt in this hand.
+      if (p.status !== "playing" && p.status !== "allin" && p.status !== "folded") continue;
+      const st = this.statsOf(p.playerId);
+      const won = collected.get(p.playerId) ?? 0;
+      if (won > 0) {
+        if (!st.biggestPot || won > st.biggestPot.amount) {
+          st.biggestPot = { amount: won, hand: this.handNumber };
+        }
+        st.streak += 1;
+        st.maxStreak = Math.max(st.maxStreak, st.streak);
+      } else {
+        st.streak = 0;
+      }
+      const lost = p.chipsAtHandStart - p.chips;
+      if (lost > 0 && (!st.worstHand || lost > st.worstHand.amount)) {
+        st.worstHand = { amount: lost, hand: this.handNumber };
+      }
+    }
+  }
+
+  /** The "本场之最" awards, from the match's stats. Ties go to the better-placed player. */
+  private matchHighlights(ranked: Array<{ playerId: string; nickname: string }>): MatchHighlight[] {
+    const players = ranked
+      .filter((e) => this.matchStats[e.playerId])
+      .map((e) => ({ ...e, st: this.matchStats[e.playerId] }));
+    type Entry = (typeof players)[number];
+    const most = (value: (st: MatchStatAcc) => number | undefined) => {
+      let best: { e: Entry; v: number } | undefined;
+      for (const e of players) {
+        const v = value(e.st);
+        if (v !== undefined && (!best || v > best.v)) best = { e, v };
+      }
+      return best;
+    };
+    const out: MatchHighlight[] = [];
+    const add = (key: MatchHighlight["key"], e: Entry, detail: string) =>
+      out.push({ key, playerId: e.playerId, nickname: e.nickname, detail });
+
+    const pot = most((st) => st.biggestPot?.amount);
+    if (pot) add("biggest_pot", pot.e, `第 ${pot.e.st.biggestPot!.hand} 局赢下 ${pot.v} 的底池`);
+    const luck = most((st) => (st.suckout ? -st.suckout.equity : undefined));
+    if (luck && -luck.v <= 35) {
+      add("suckout", luck.e, `胜率只有 ${-luck.v}% 时反超（第 ${luck.e.st.suckout!.hand} 局）`);
+    }
+    // Three of a kind or better.
+    const hand = most((st) => (st.bestHand && st.bestHand.category <= 5 ? -st.bestHand.score : undefined));
+    if (hand) add("best_hand", hand.e, `亮出${hand.e.st.bestHand!.name}（第 ${hand.e.st.bestHand!.hand} 局）`);
+    const steal = most((st) => st.steals);
+    if (steal && steal.v >= 3) add("steals", steal.e, `${steal.v} 次不用亮牌就拿下底池`);
+    const streak = most((st) => st.maxStreak);
+    if (streak && streak.v >= 3) add("streak", streak.e, `连赢 ${streak.v} 局`);
+    const aggr = most((st) => st.aggression);
+    if (aggr && aggr.v >= 5) add("aggressor", aggr.e, `下注、加注共 ${aggr.v} 次`);
+    const worst = most((st) => st.worstHand?.amount);
+    if (worst) add("worst_hand", worst.e, `第 ${worst.e.st.worstHand!.hand} 局输掉 ${worst.v}`);
+    return out;
+  }
+
+  /**
+   * What the settlement just made adds to the season, per personal account: the match itself and a
+   * title (chips are counted hand by hand, see seasonHands). Needs at least two people, not bots, who
+   * played; a match settled again after more hands is not counted twice.
+   */
+  public takeSeasonResults(): SeasonMatchResult[] {
+    const settlement = this.matchResult;
+    if (!settlement) return [];
+    const humans = settlement.standings.filter((s) => !s.isBot && s.handsPlayed > 0);
+    if (humans.length < 2) return [];
+    const userIds = new Map<string, string>();
+    for (const d of this.departedParticipants) if (d.userId) userIds.set(d.playerId, d.userId);
+    for (const p of this.playersBySeat.values()) if (p.userId) userIds.set(p.playerId, p.userId);
+    const out: SeasonMatchResult[] = [];
+    for (const s of humans) {
+      const userId = userIds.get(s.playerId);
+      if (!userId) continue;
+      const before = this.seasonCounted[s.playerId];
+      this.seasonCounted[s.playerId] = { champion: s.isChampion || Boolean(before?.champion) };
+      out.push({
+        userId,
+        name: s.nickname,
+        newMatch: !before,
+        newTitle: s.isChampion && !before?.champion,
+        matchNet: s.netProfit,
+      });
+    }
+    return out;
+  }
+
+  private seasonHands(winnerIds: string[]): SeasonHandResult[] | undefined {
+    const dealt = this.getOrderedPlayers().filter(
+      (p) => !p.isBot && (p.status === "playing" || p.status === "allin" || p.status === "folded"),
+    );
+    if (dealt.length < 2) return undefined;
+    const out = dealt
+      .filter((p) => p.userId)
+      .map((p) => ({
+        userId: p.userId!,
+        name: p.nickname,
+        delta: p.chips - p.chipsAtHandStart,
+        won: winnerIds.includes(p.playerId),
+      }));
+    return out.length > 0 ? out : undefined;
+  }
+
   private emitHandFinished(winnerIds: string[], summary: string): void {
     if (!this.hooks.onHandFinished) return;
     const participants = this.getOrderedPlayers().filter(
@@ -1677,6 +1912,7 @@ export class PokerTable {
       deltas,
       winnerIds,
       replay,
+      seasonHands: this.seasonHands(winnerIds),
     });
   }
 
@@ -1730,6 +1966,8 @@ export class PokerTable {
         away: p.away || undefined,
         showCards: (isSelf || this.street === "showdown") && p.showCards ? true : undefined,
         guest: p.guest || undefined,
+        avatar: p.avatar,
+        color: p.color,
       };
     });
 
@@ -1778,6 +2016,7 @@ export class PokerTable {
         (this.street === "flop" || this.street === "turn" || this.street === "river")
           ? (describeLiveHand(viewer.holeCards, this.communityCards) ?? undefined)
           : undefined,
+      equity: isAllInRunout && this.runoutEquity ? { ...this.runoutEquity } : undefined,
     };
   }
 

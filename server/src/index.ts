@@ -34,6 +34,7 @@ import { resolveDataDir } from "./storage/dataDir.js";
 import { RoomDemoStore } from "./storage/demos.js";
 import { RoomLedgerStore } from "./storage/ledger.js";
 import { RoomStore } from "./storage/rooms.js";
+import { SeasonStore } from "./storage/seasons.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -72,6 +73,8 @@ export async function createAppServer(
 
   const authOn = options?.auth ?? process.env.AUTH !== "off";
   const auth = authOn ? new AuthService(new AuthStore(dataDir)) : undefined;
+  // The season leaderboard counts personal accounts: nothing to count without accounts.
+  const seasons = auth ? new SeasonStore(dataDir) : undefined;
 
   const tls = loadTls(options?.tlsDir ?? process.env.TLS_DIR ?? path.join(dataDir, "tls"));
   let server: net.Server;
@@ -130,6 +133,7 @@ export async function createAppServer(
     store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
     demos,
     guestName: auth ? (raw) => auth.guestName(raw) : undefined,
+    seasons,
   });
   if (auth) installSocketAuth(io, auth);
   io.on("connection", (socket) => {
@@ -170,6 +174,8 @@ export async function createAppServer(
     authRoutes(auth, {
       onSessionsEnded: (match) => disconnectSessions(io, match),
       adminExtras: () => ({ certExpiresAt: tls?.certExpiresAt ?? null }),
+      onProfileChanged: (user) => roomManager.applyProfile(user),
+      seasons,
     }),
   );
 
@@ -242,7 +248,7 @@ export async function createAppServer(
     console.warn("[TLS] 没有找到证书，登录信息以明文传输。见 README「HTTPS」");
   }
 
-  return { app, server, io, roomManager, ledger, demos, auth, tls };
+  return { app, server, io, roomManager, ledger, demos, auth, tls, seasons };
 }
 
 /**
@@ -320,7 +326,7 @@ const isMain =
 
 if (isMain) {
   createAppServer()
-    .then(({ server, io, roomManager, ledger, auth, tls }) => {
+    .then(({ server, io, roomManager, ledger, auth, tls, seasons }) => {
       server.listen(PORT, HOST, () => {
         console.log(
           `[Holdem Server] listening on ${tls ? "https" : "http"}://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
@@ -343,6 +349,7 @@ if (isMain) {
         roomManager.destroy();
         await ledger.flushAll();
         await auth?.flush();
+        await seasons?.flush();
         if (tls) server.close();
         io.close(() => process.exit(0));
       };
