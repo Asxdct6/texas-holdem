@@ -124,9 +124,14 @@ export function Lobby({
     return true;
   };
 
+  // A personal account's own seat (its name is reserved: nobody else sits under it). Going back to
+  // it works even when the room is full and needs no password: the server hands the seat back.
+  const ownsSeatIn = (room: RoomListItem) =>
+    Boolean(account && !account.isShared && room.playerNames.includes(account.name));
+
   const handleJoinFromList = (room: RoomListItem, suppliedPassword?: string) => {
     if (!ensureValidNickname()) return;
-    if (room.hasPassword && suppliedPassword === undefined) {
+    if (room.hasPassword && suppliedPassword === undefined && !ownsSeatIn(room)) {
       setPromptRoomCode((prev) => (prev === room.roomCode ? null : room.roomCode));
       setRoomPassword("");
       return;
@@ -353,7 +358,8 @@ export function Lobby({
             ) : (
               <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
                 {rooms.map((room) => {
-                  const full = room.playerCount >= room.maxPlayers;
+                  const mine = ownsSeatIn(room);
+                  const full = room.playerCount >= room.maxPlayers && !mine;
                   const statusLabel =
                     room.phase === "playing"
                       ? `第 ${room.handNumber} 局进行中`
@@ -438,9 +444,13 @@ export function Lobby({
                               room.playerNames.map((name, idx) => (
                                 <span
                                   key={`${name}-${idx}`}
-                                  className="rounded-md bg-slate-800/90 px-2 py-0.5 text-[11px] text-slate-300"
+                                  className={`rounded-md px-2 py-0.5 text-[11px] ${
+                                    mine && name === account?.name
+                                      ? "bg-amber-400 font-bold text-nb-ink"
+                                      : "bg-slate-800/90 text-slate-300"
+                                  }`}
                                 >
-                                  {name}
+                                  {mine && name === account?.name ? `${name}（你）` : name}
                                 </span>
                               ))
                             )}
@@ -451,10 +461,12 @@ export function Lobby({
                           type="button"
                           disabled={connecting || full}
                           onClick={() => handleJoinFromList(room)}
-                          className="shrink-0 inline-flex items-center gap-1 nb-sm nb-press rounded-md bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                          className={`shrink-0 inline-flex items-center gap-1 nb-sm nb-press rounded-md px-3.5 py-1.5 text-xs font-bold text-nb-ink disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 ${
+                            mine ? "bg-amber-400 hover:bg-amber-300" : "bg-emerald-400 hover:bg-emerald-300"
+                          }`}
                         >
                           <LogIn className="h-3.5 w-3.5" />
-                          {full ? "已满" : "入座"}
+                          {mine ? "回到座位" : full ? "已满" : "入座"}
                         </button>
                       </div>
 

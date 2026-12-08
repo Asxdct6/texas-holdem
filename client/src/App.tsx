@@ -8,15 +8,20 @@ import type {
   HandDemo,
   HandDemoSummary,
   JoinRoomPayload,
+  LeavePayload,
   PreAction,
+  ResumedEvent,
   RoomConfig,
   RoomLedgerView,
   RoomListItem,
   RoomStateView,
 } from "@holdem/shared";
 import {
+  clearPendingLeave,
   clearSession,
+  loadPendingLeave,
   loadSavedSession,
+  savePendingLeave,
   saveSession,
   socket,
 } from "./socket";
@@ -239,10 +244,22 @@ function GameApp({
     setConnectionWanted(true);
     // Ask for our seat back in the packet that opens the connection: the table arrives a round
     // trip sooner. room:reconnect (attemptReconnect, on "connect") still follows as the check.
+    // Without a seat on this page (signed in again, another browser), the first connection asks
+    // for this account's seat if it is sitting empty: the server puts us back on it (room:resumed).
+    // Not with a 离开 still to deliver, and not on later reconnects.
+    let claim = true;
     socket.auth = (cb) => {
       const s = loadSavedSession();
-      cb(s && !replacedRef.current ? { resume: { roomCode: s.roomCode, sessionToken: s.sessionToken } } : {});
+      if (s && !replacedRef.current) {
+        cb({ resume: { roomCode: s.roomCode, sessionToken: s.sessionToken } });
+        return;
+      }
+      cb(claim && !replacedRef.current && !loadPendingLeave() ? { claim: true } : {});
     };
+    const onFirstConnect = () => {
+      claim = false;
+    };
+    socket.on("connect", onFirstConnect);
     socket.connect();
     const onConnectError = (err: Error) => {
       if (err.message === "unauthorized") onSignedOut("登录已失效，请重新登录");
@@ -254,6 +271,7 @@ function GameApp({
     socket.on("connect_error", onConnectError);
     socket.on("auth:ended", onEnded);
     return () => {
+      socket.off("connect", onFirstConnect);
       socket.off("connect_error", onConnectError);
       socket.off("auth:ended", onEnded);
       setConnectionWanted(false);
@@ -293,8 +311,25 @@ function GameApp({
     startNetMonitor();
 
     const onConnect = () => {
+      const pending = loadPendingLeave();
+      if (pending) {
+        const payload: LeavePayload = pending;
+        socket.timeout(REQUEST_TIMEOUT_MS).emit("room:leave", payload, (err: unknown) => {
+          if (!err) clearPendingLeave();
+        });
+      }
       attemptReconnect();
       fetchRooms();
+    };
+
+    // Signed in again while our seat sat empty: the server put us back on it.
+    const onResumed = (r: ResumedEvent) => {
+      if (!r?.roomCode || !r.sessionToken) return;
+      replacedRef.current = false;
+      setReplaced(false);
+      saveSession({ roomCode: r.roomCode, sessionToken: r.sessionToken, nickname: r.nickname });
+      window.history.replaceState(null, "", `?room=${r.roomCode}`);
+      showToast(`已回到你在房间 ${r.roomCode} 的座位`);
     };
 
     const onState = (next: RoomStateView) => {
@@ -326,6 +361,7 @@ function GameApp({
     socket.on("room:list", onRoomList);
     socket.on("room:kicked", onKicked);
     socket.on("room:replaced", onReplaced);
+    socket.on("room:resumed", onResumed);
 
     if (socket.connected) {
       onConnect();
@@ -338,8 +374,9 @@ function GameApp({
       socket.off("room:list", onRoomList);
       socket.off("room:kicked", onKicked);
       socket.off("room:replaced", onReplaced);
+      socket.off("room:resumed", onResumed);
     };
-  }, [attemptReconnect, fetchRooms]);
+  }, [attemptReconnect, fetchRooms, showToast]);
 
   const handleResumeHere = () => {
     setReplaced(false);
@@ -418,11 +455,31 @@ function GameApp({
       setRoomState(null);
       window.history.replaceState(null, "", "/");
     };
+    // If the server cannot be told now (offline) or does not answer, keep the leave and send it
+    // on the next connection: otherwise our seat stays at the table, folding every hand.
+    const s = loadSavedSession();
     if (!socket.connected) {
+      if (s) savePendingLeave({ roomCode: s.roomCode, sessionToken: s.sessionToken });
       finish();
       return;
     }
-    socket.timeout(5000).emit("room:leave", {}, finish);
+    const payload: LeavePayload = s ? { roomCode: s.roomCode, sessionToken: s.sessionToken } : {};
+    // Back to the lobby on the answer, or after 5s without one. An answer that comes later still
+    // counts: the leave got through, so there is nothing left to send again.
+    let answered = false;
+    let gaveUp = false;
+    const timer = window.setTimeout(() => {
+      if (answered) return;
+      gaveUp = true;
+      if (s) savePendingLeave({ roomCode: s.roomCode, sessionToken: s.sessionToken });
+      finish();
+    }, 5000);
+    socket.emit("room:leave", payload, () => {
+      answered = true;
+      window.clearTimeout(timer);
+      if (gaveUp) clearPendingLeave();
+      else finish();
+    });
   };
 
   const handleFetchLedger = (): Promise<RoomLedgerView | null> =>

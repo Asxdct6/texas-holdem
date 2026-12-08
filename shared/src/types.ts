@@ -77,6 +77,23 @@ export interface ReconnectPayload {
   sessionToken: string;
 }
 
+/**
+ * room:leave. Empty from a page sitting at the table. A leave that could not get through at the
+ * time (offline, or no answer) is sent again later with the seat's room and token.
+ */
+export interface LeavePayload {
+  roomCode?: string;
+  sessionToken?: string;
+}
+
+/** room:resumed: a page that signed in again was put back on its account's empty seat. */
+export interface ResumedEvent {
+  roomCode: string;
+  playerId: string;
+  sessionToken: string;
+  nickname: string;
+}
+
 export interface PlayerActionPayload {
   type: ActionType;
   amount?: number; // total street bet target for bet/raise
