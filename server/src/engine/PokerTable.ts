@@ -25,6 +25,11 @@ import { calculatePots, distributePotChips } from "./pots.js";
 
 const BLIND_MULTIPLIERS = [1, 1.5, 2, 3, 4, 5, 8, 10, 15, 20, 30, 40, 50];
 
+/** The end rule in words, for the log ("出局 2 人结束" / "打到只剩一人"). */
+export function endRuleText(endAfterBusts: number): string {
+  return endAfterBusts > 0 ? `出局 ${endAfterBusts} 人结束` : "打到只剩一人";
+}
+
 export interface InternalPlayer {
   playerId: string;
   nickname: string;
@@ -191,6 +196,12 @@ export class PokerTable {
   public runoutEquity?: Record<string, number>;
   /** This hand's lowest runout chance per player (a win from behind is a "suckout"). */
   public handEquityLow: Record<string, number> = {};
+  /**
+   * Players knocked out in this match: their chips ran out at the end of hand `hand`, which they
+   * started with `stack`. Kept when they leave the room (they still count as out), dropped when
+   * they buy back in; it ranks the busted players at settlement (out later = placed higher).
+   */
+  public eliminated: Record<string, { hand: number; stack: number }> = {};
 
   private deck: Card[] = [];
   private logSeq = 0;
@@ -214,6 +225,7 @@ export class PokerTable {
       actionTimeoutSec: clampInt(config.actionTimeoutSec ?? 30, 0, 120),
       hasPassword: config.hasPassword ?? false,
       showHandHints: config.showHandHints ?? false,
+      endAfterBusts: clampInt(config.endAfterBusts ?? 1, 0, 8),
     };
     if (this.config.bigBlind < this.config.smallBlind * 2) {
       this.config.bigBlind = this.config.smallBlind * 2;
@@ -310,6 +322,8 @@ export class PokerTable {
     if (this.getPlayer(playerId)) {
       throw new Error("玩家已在房间中");
     }
+    // Back with fresh chips: no longer out.
+    delete this.eliminated[playerId];
 
     let seatIndex: number | null = null;
     if (
@@ -582,6 +596,7 @@ export class PokerTable {
     );
     player.chips += addAmount;
     player.totalBuyIn += addAmount;
+    delete this.eliminated[playerId];
     // A rebuy is not a hand result: keep it out of the current hand's win/loss delta.
     player.chipsAtHandStart += addAmount;
     if (player.status === "sitting_out" && !player.away) {
@@ -621,6 +636,7 @@ export class PokerTable {
     this.replayFrames = [];
     this.matchStats = {};
     this.seasonCounted = {};
+    this.eliminated = {};
     this.runoutEquity = undefined;
     this.handEquityLow = {};
 
@@ -710,6 +726,14 @@ export class PokerTable {
       this.addLog(partial.showHandHints ? "房主开启了牌型提示" : "房主关闭了牌型提示", "system");
     }
 
+    if (partial.endAfterBusts !== undefined) {
+      const next = clampInt(partial.endAfterBusts, 0, 8);
+      if (next !== this.config.endAfterBusts) {
+        this.config.endAfterBusts = next;
+        this.addLog(`房主把结束条件改为：${endRuleText(next)}`, "system");
+      }
+    }
+
     this.recomputeCurrentBlinds();
     this.addLog("房主更新了房间规则设置", "system");
   }
@@ -744,26 +768,35 @@ export class PokerTable {
   public hasSoleSurvivor(): boolean {
     const seated = this.getOrderedPlayers().filter((p) => !p.leaving);
     const survivors = seated.filter((p) => p.chips > 0);
-    const hasBustedDeparted = this.departedParticipants.some((d) => d.finalChips <= 0);
     return (
       this.handNumber > 0 &&
       survivors.length === 1 &&
-      (seated.length >= 2 || hasBustedDeparted)
+      (seated.length >= 2 || this.bustedCount() > 0)
     );
   }
 
-  public hasBustedPlayer(): boolean {
-    if (this.handNumber <= 0) return false;
-    const seatedBusted = this.getOrderedPlayers().some(
-      (p) => !p.leaving && p.chips <= 0,
-    );
-    const departedBusted = this.departedParticipants.some((d) => d.finalChips <= 0);
-    return seatedBusted || departedBusted;
+  /** Players out of this match: seated with no chips, or knocked out and gone since. */
+  public bustedCount(): number {
+    if (this.handNumber <= 0) return 0;
+    const out = new Set<string>();
+    for (const p of this.getOrderedPlayers()) {
+      if (!p.leaving && p.chips <= 0) out.add(p.playerId);
+    }
+    for (const d of this.departedParticipants) {
+      if (d.finalChips <= 0 && !this.getPlayer(d.playerId)) out.add(d.playerId);
+    }
+    for (const id of Object.keys(this.eliminated)) {
+      const p = this.getPlayer(id);
+      if (!p || p.chips <= 0) out.add(id);
+    }
+    return out.size;
   }
 
+  /** The host's end rule (config.endAfterBusts), checked between hands. */
   public shouldSettleAfterHand(): "last_survivor" | "player_busted" | null {
     if (this.hasSoleSurvivor()) return "last_survivor";
-    if (this.hasBustedPlayer()) return "player_busted";
+    const limit = this.config.endAfterBusts;
+    if (limit > 0 && this.bustedCount() >= limit) return "player_busted";
     return null;
   }
 
@@ -843,6 +876,13 @@ export class PokerTable {
 
     const sorted = entries.sort((a, b) => {
       if (b.finalChips !== a.finalChips) return b.finalChips - a.finalChips;
+      if (a.finalChips <= 0) {
+        // Both out: whoever lasted longer places higher; out in the same hand, the bigger stack.
+        const ea = this.eliminated[a.playerId];
+        const eb = this.eliminated[b.playerId];
+        if ((eb?.hand ?? 0) !== (ea?.hand ?? 0)) return (eb?.hand ?? 0) - (ea?.hand ?? 0);
+        if ((eb?.stack ?? 0) !== (ea?.stack ?? 0)) return (eb?.stack ?? 0) - (ea?.stack ?? 0);
+      }
       const netA = a.finalChips - a.totalBuyIn;
       const netB = b.finalChips - b.totalBuyIn;
       if (netB !== netA) return netB - netA;
@@ -942,7 +982,11 @@ export class PokerTable {
     this.pots = [];
     this.showdownResults = undefined;
     this.matchResult = undefined;
-    this.departedParticipants = [];
+    // Players who were knocked out and then left stay on the list until the match ends: they
+    // still count towards the end rule and get their place in the final ranking.
+    this.departedParticipants = this.departedParticipants.filter(
+      (d) => d.finalChips <= 0 && this.eliminated[d.playerId],
+    );
     this.runoutEquity = undefined;
     this.handEquityLow = {};
     this.currentHighestBet = 0;
@@ -1575,6 +1619,7 @@ export class PokerTable {
     this.addLog(msg, "win");
     this.logPreselectedReveals();
     this.recordReplayFrame(msg, null);
+    this.noteEliminations();
     this.emitHandFinished([survivor.playerId], `${survivor.nickname} 独赢底池 ${totalPot}`);
   }
 
@@ -1710,6 +1755,7 @@ export class PokerTable {
 
     this.logPreselectedReveals();
     this.recordReplayFrame(`摊牌结算：${summaryText}`, null);
+    this.noteEliminations();
     this.emitHandFinished(Array.from(allWinnerIds), summaryText);
   }
 
@@ -1873,6 +1919,28 @@ export class PokerTable {
         won: winnerIds.includes(p.playerId),
       }));
     return out.length > 0 ? out : undefined;
+  }
+
+  /** At a hand's end: who just ran out of chips, and how far the match is from its end rule. */
+  private noteEliminations(): void {
+    const out = this.getOrderedPlayers().filter(
+      (p) => p.chips <= 0 && p.chipsAtHandStart > 0 && !this.eliminated[p.playerId],
+    );
+    if (out.length === 0) return;
+    for (const p of out) {
+      this.eliminated[p.playerId] = { hand: this.handNumber, stack: p.chipsAtHandStart };
+    }
+    const limit = this.config.endAfterBusts;
+    const total = this.bustedCount();
+    const names = out.map((p) => p.nickname).join("、");
+    // Ending now: the settlement says so. Otherwise say how far the match has to go.
+    if (this.shouldSettleAfterHand()) {
+      this.addLog(`${names} 筹码归零出局`, "system");
+      return;
+    }
+    const rule = limit > 0 ? `出局 ${limit} 人时结束本场` : "打到只剩一人";
+    const back = this.config.allowRebuy ? "，补码即可回到游戏" : "";
+    this.addLog(`${names} 筹码归零出局（本场已出局 ${total} 人，${rule}${back}）`, "system");
   }
 
   private emitHandFinished(winnerIds: string[], summary: string): void {

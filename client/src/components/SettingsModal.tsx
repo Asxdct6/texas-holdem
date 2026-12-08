@@ -31,6 +31,10 @@ export function SettingsModal({
   );
   const [allowRebuy, setAllowRebuy] = useState(config.allowRebuy);
   const [showHandHints, setShowHandHints] = useState(config.showHandHints ?? false);
+  const [endAfterBusts, setEndAfterBusts] = useState(config.endAfterBusts ?? 1);
+  // With n seats, n - 1 out is "one left": the choices stop short of it and end with 只剩一人 (0).
+  const bustChoices = [...Array.from({ length: Math.max(0, maxPlayers - 2) }, (_, i) => i + 1), 0];
+  const effectiveBusts = endAfterBusts <= 0 || endAfterBusts >= maxPlayers - 1 ? 0 : endAfterBusts;
   const [actionTimeoutSec, setActionTimeoutSec] = useState(
     config.actionTimeoutSec,
   );
@@ -50,6 +54,7 @@ export function SettingsModal({
       blindEscalationHands,
       allowRebuy,
       showHandHints,
+      endAfterBusts: effectiveBusts,
       actionTimeoutSec,
       ...(passwordMode === "set"
         ? { password: newPassword }
@@ -97,6 +102,34 @@ export function SettingsModal({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-xs text-slate-400">出局几人后结束本场</span>
+            <div className="flex flex-wrap gap-1">
+              {bustChoices.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setEndAfterBusts(n)}
+                  className={`min-w-10 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+                    effectiveBusts === n
+                      ? "bg-emerald-600 text-white shadow"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {n === 0 ? "只剩一人" : `${n} 人`}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] leading-snug text-slate-500">
+              {effectiveBusts === 1
+                ? "第一个人筹码归零就结算（默认）"
+                : effectiveBusts === 0
+                  ? "一直打到只剩一人，出局的人留在座位上观战"
+                  : `出局满 ${effectiveBusts} 人就结算，出局的人留在座位上观战`}
+              {allowRebuy ? "；补码回来就不算出局" : ""}
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

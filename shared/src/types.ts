@@ -51,6 +51,12 @@ export interface RoomConfig {
    * switches it, between hands.
    */
   showHandHints: boolean;
+  /**
+   * How many players have to be out (chips gone, not bought back in) before the match ends
+   * and is settled. 1 (default): the first bust ends it. 0: play on until one player is left.
+   * Whatever the number, a match always ends when only one player has chips.
+   */
+  endAfterBusts: number;
 }
 
 export interface CreateRoomPayload {
