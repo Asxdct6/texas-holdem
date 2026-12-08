@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { Bot, Crown, Flag, LogOut, RotateCcw, Trophy, X } from "lucide-react";
-import type { MatchSettlement } from "@holdem/shared";
+import type { MatchHighlight, MatchSettlement } from "@holdem/shared";
 
 interface MatchSettlementModalProps {
   settlement: MatchSettlement;
@@ -37,6 +37,17 @@ const CONFETTI_PIECES = Array.from({ length: 24 }, (_, i) => {
     circle: i % 3 === 0,
   };
 });
+
+/** "本场之最": how each award is shown (the server picks who gets it and words the detail). */
+const HIGHLIGHT_META: Record<MatchHighlight["key"], { emoji: string; title: string }> = {
+  biggest_pot: { emoji: "💰", title: "最大底池" },
+  suckout: { emoji: "🍀", title: "天选之子" },
+  best_hand: { emoji: "🃏", title: "最大牌型" },
+  steals: { emoji: "🥷", title: "偷鸡王" },
+  streak: { emoji: "🔥", title: "最长连胜" },
+  aggressor: { emoji: "⚡", title: "火力最猛" },
+  worst_hand: { emoji: "💔", title: "最痛一手" },
+};
 
 function rankBadge(rank: number): string {
   if (rank === 1) return "🥇 #1";
@@ -360,6 +371,39 @@ export function MatchSettlementModal({
               </table>
             </div>
           </div>
+
+          {settlement.highlights && settlement.highlights.length > 0 && (
+            <div data-settlement-highlights className="relative px-3 pb-3 sm:px-5 sm:pb-5">
+              <h3 className="mb-2 text-xs font-bold tracking-wide text-slate-300 sm:text-sm">本场之最</h3>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {settlement.highlights.map((h) => {
+                  const meta = HIGHLIGHT_META[h.key];
+                  if (!meta) return null;
+                  const mine = h.playerId === myPlayerId;
+                  return (
+                    <div
+                      key={h.key}
+                      className={`rounded-xl border px-2.5 py-2 ${
+                        mine ? "border-sky-400/50 bg-sky-500/10" : "border-slate-700/80 bg-slate-800/45"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+                        <span className="text-base leading-none">{meta.emoji}</span>
+                        {meta.title}
+                      </div>
+                      <div className="mt-1 flex min-w-0 items-center gap-1 text-sm font-bold text-white">
+                        <span className="min-w-0 truncate">{h.nickname}</span>
+                        {mine && (
+                          <span className="shrink-0 rounded bg-sky-500/25 px-1 text-[10px] font-bold text-sky-200">你</span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-slate-400">{h.detail}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}

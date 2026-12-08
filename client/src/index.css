@@ -25,12 +25,35 @@
   }
 }
 
-/* Felt poker table texture without external images (zero bandwidth cost) */
+/* The felt's colours. Registered, so a change of colour (the chip leader's, see theme.ts) fades
+   over instead of jumping; browsers without @property simply switch. */
+@property --felt-c {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #146c43;
+}
+@property --felt-m {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #0d4b2f;
+}
+@property --felt-e {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #072d1c;
+}
+
+/* Felt table texture without external images (zero bandwidth cost) */
 .poker-felt {
-  background: radial-gradient(ellipse at center, #146c43 0%, #0d4b2f 58%, #072d1c 100%);
+  background: radial-gradient(ellipse at center, var(--felt-c) 0%, var(--felt-m) 58%, var(--felt-e) 100%);
   box-shadow:
     inset 0 0 40px rgba(0, 0, 0, 0.55),
     0 18px 45px rgba(0, 0, 0, 0.7);
+  transition:
+    --felt-c 1.8s ease,
+    --felt-m 1.8s ease,
+    --felt-e 1.8s ease,
+    border-color 1.8s ease;
 }
 
 .poker-rail {
@@ -213,6 +236,73 @@
   }
 }
 
+/* Emotes (Emotes.tsx): a pop-up over the sender's seat, a thrown item and where it lands. */
+.fx-emote {
+  animation: fxEmote 2600ms ease-out both;
+}
+@keyframes fxEmote {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.4);
+  }
+  8% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.15);
+  }
+  14% {
+    transform: translate(-50%, -55%) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -85%) scale(0.95);
+  }
+}
+.fx-throw {
+  animation: fxThrow 650ms cubic-bezier(0.3, 0.1, 0.4, 1) both;
+}
+@keyframes fxThrow {
+  0% {
+    opacity: 0.4;
+    transform: translate(-50%, -50%) scale(0.6) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--dx) / 2), calc(-50% + var(--dy) / 2 - 70px)) scale(1.25) rotate(200deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.9) rotate(360deg);
+  }
+}
+.fx-impact {
+  animation: fxImpact 1300ms ease-out both;
+}
+@keyframes fxImpact {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.35);
+  }
+  26% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(1.05);
+  }
+}
+
 /* "+amount" rising from a winner. */
 .fx-float-up {
   animation: fxFloatUp 1650ms ease-out var(--delay, 0ms) both;
@@ -372,7 +462,14 @@
   .winner-glow-big {
     animation: none !important;
   }
+  /* Emotes still show, just without moving: centred where they would land. */
+  .fx-emote,
+  .fx-impact {
+    animation: none !important;
+    transform: translate(-50%, -50%);
+  }
   .fx-fly,
+  .fx-throw,
   .fx-bubble,
   .fx-float-up,
   .fx-win-ring,
