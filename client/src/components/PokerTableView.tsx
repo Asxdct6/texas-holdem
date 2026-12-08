@@ -1870,7 +1870,7 @@ export function PokerTableView({
       {/* Top Bar */}
       <header className="relative z-30 col-span-full flex items-center justify-between gap-2 border-b-2 border-nb-ink bg-slate-900 px-3 py-2 sm:py-2.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-800 px-2.5 py-1.5 text-sm sm:px-3 sm:text-base font-mono font-bold text-emerald-300">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-md border-2 border-nb-ink bg-slate-800 px-2.5 py-1 text-sm sm:px-3 sm:text-base font-mono font-bold text-emerald-300">
             <span>
               <span className="hidden sm:inline">房号 </span>
               {state.roomCode}
@@ -1890,14 +1890,14 @@ export function PokerTableView({
           </div>
 
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-slate-200">
-            <span className="shrink-0 rounded-lg bg-slate-800 px-2 sm:px-2.5 py-1 font-medium">
+            <span className="shrink-0 rounded-md border-2 border-nb-ink bg-slate-800 px-2 sm:px-2.5 py-0.5 font-medium">
               <span className="hidden sm:inline">盲注 </span>
               {state.currentSmallBlind}/{state.currentBigBlind}
             </span>
             {/* Phones: the blind level and the hand number make room for the header's buttons
                 (they used to slide under them); both are in the menu's ledger and log. */}
             {state.config.enableBlindEscalation && (
-              <span className="hidden rounded-lg bg-amber-500/20 px-2 py-1 text-xs font-bold text-amber-300 sm:inline">
+              <span className="hidden rounded-md border-2 border-nb-ink bg-amber-950 px-2 py-0.5 text-xs font-bold text-amber-300 sm:inline">
                 Lv.{state.blindLevel}
               </span>
             )}
@@ -1910,7 +1910,7 @@ export function PokerTableView({
               </span>
             )}
             {!socketConnected ? (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 border border-rose-500/40 px-2 py-1 text-xs font-semibold text-rose-200 animate-pulse">
+              <span className="inline-flex items-center gap-1 rounded-md border-2 border-nb-ink bg-rose-800 px-2 py-0.5 text-xs font-semibold text-rose-50 animate-pulse">
                 <WifiOff className="h-3.5 w-3.5" />
                 重连中...
               </span>
@@ -1931,10 +1931,10 @@ export function PokerTableView({
                   ? "回到游戏（恢复手动操作与下局发牌）"
                   : "暂离游戏（本局自动过牌/加码弃牌，下局暂不发牌）"
               }
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold transition ${
+              className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-semibold transition ${
                 isAway
-                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                  ? "bg-emerald-400 text-nb-ink hover:bg-emerald-300"
+                  : "bg-amber-950 text-amber-200 hover:bg-amber-900"
               }`}
             >
               <Coffee className="h-4 w-4" />
@@ -1945,7 +1945,7 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => onRebuy(state.config.startingChips)}
-              className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-500/45 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/30"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-amber-400 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-bold text-nb-ink hover:bg-amber-300"
             >
               <Plus className="h-4 w-4" />
               补码 +{state.config.startingChips}
@@ -1958,7 +1958,7 @@ export function PokerTableView({
                 type="button"
                 onClick={() => onAddBots(1)}
                 title="添加 1 个陪练 Bot"
-                className="inline-flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/40 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-cyan-950 px-2 2xl:px-2.5 py-1 text-xs sm:text-sm font-semibold text-cyan-200 hover:bg-cyan-900"
               >
                 <Bot className="h-4 w-4" />
                 <span>+Bot</span>
@@ -1968,7 +1968,7 @@ export function PokerTableView({
                   type="button"
                   onClick={() => onAddBots(emptySeatCount)}
                   title="用 Bot 填满所有空位"
-                  className="inline-flex items-center gap-1 rounded-xl bg-cyan-600/30 border border-cyan-400/45 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-cyan-100 hover:bg-cyan-600/45"
+                  className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-cyan-950 px-2 2xl:px-2.5 py-1 text-xs sm:text-sm font-semibold text-cyan-100 hover:bg-cyan-900"
                 >
                   <span>填满({emptySeatCount})</span>
                 </button>
@@ -1981,7 +1981,7 @@ export function PokerTableView({
               type="button"
               onClick={onRemoveBots}
               title="清空全部 Bot"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2 2xl:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-300 hover:bg-rose-500/20 hover:text-rose-200"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 2xl:px-2.5 py-1 text-xs sm:text-sm font-medium text-slate-300 hover:bg-rose-950 hover:text-rose-200"
             >
               <Trash2 className="h-4 w-4" />
               <span className="hidden 2xl:inline">清空Bot</span>
@@ -1993,7 +1993,7 @@ export function PokerTableView({
               type="button"
               onClick={handleStopClick}
               title="停止本场游戏并为全员弹出结算面板"
-              className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 border border-rose-500/45 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-500/30"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-rose-950 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-semibold text-rose-200 hover:bg-rose-900"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
               <span>停止游戏</span>
@@ -2004,7 +2004,7 @@ export function PokerTableView({
               type="button"
               onClick={handleResetClick}
               title="重置全员筹码并回到准备状态"
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600/25 border border-emerald-400/50 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-600/35"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-emerald-950 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-900"
             >
               <Flag className="h-3.5 w-3.5" />
               <span>重置筹码</span>
@@ -2018,11 +2018,11 @@ export function PokerTableView({
               title="表情与互动"
               aria-label="表情与互动"
               aria-expanded={emoteOpen}
-              className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
-                emoteOpen ? "bg-amber-500/25 text-amber-100" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+              className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium transition ${
+                emoteOpen ? "bg-amber-400 text-nb-ink" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
               }`}
             >
-              <Smile className="h-4 w-4 text-amber-300" />
+              <Smile className={`h-4 w-4 ${emoteOpen ? "" : "text-amber-300"}`} />
               <span className="hidden 2xl:inline">表情</span>
             </button>
           )}
@@ -2033,7 +2033,7 @@ export function PokerTableView({
               onClick={onOpenSeason}
               title="赛季排行榜"
               aria-label="赛季排行榜"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
             >
               <Trophy className="h-4 w-4 text-amber-400" />
               <span className="hidden 2xl:inline">赛季榜</span>
@@ -2046,8 +2046,8 @@ export function PokerTableView({
             title={feltFollow ? "桌布颜色跟随筹码领先者（点一下固定为经典绿）" : "桌布固定为经典绿（点一下改为跟随筹码领先者）"}
             aria-label="桌布颜色"
             aria-pressed={feltFollow}
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
-              feltFollow ? "bg-slate-800 text-slate-200 hover:bg-slate-700" : "bg-slate-800/60 text-slate-400 hover:bg-slate-700"
+            className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium transition ${
+              feltFollow ? "bg-slate-800 text-slate-200 hover:bg-slate-700" : "bg-slate-900 text-slate-400 hover:bg-slate-800"
             }`}
           >
             <PaintBucket className="h-4 w-4" style={{ color: colorStyle(feltColor).accent }} />
@@ -2058,9 +2058,9 @@ export function PokerTableView({
             type="button"
             onClick={toggleFourColor}
             title="切换四色牌 / 经典双色牌"
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+            className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium transition ${
               fourColor
-                ? "bg-indigo-600/30 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-600/40"
+                ? "bg-indigo-950 text-indigo-200 hover:bg-indigo-900"
                 : "bg-slate-800 text-slate-300 hover:bg-slate-700"
             }`}
           >
@@ -2075,7 +2075,7 @@ export function PokerTableView({
             onClick={handleOpenLedger}
             title="战绩流水"
             aria-label="战绩流水"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             <History className="h-4 w-4 text-emerald-400" />
             <span className="hidden 2xl:inline">战绩流水</span>
@@ -2086,7 +2086,7 @@ export function PokerTableView({
             onClick={handleOpenReplays}
             title="Demo 回放"
             aria-label="Demo 回放"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
           >
             <Film className="h-4 w-4 text-amber-400" />
             <span className="hidden 2xl:inline">Demo回放</span>
@@ -2098,7 +2098,7 @@ export function PokerTableView({
             title="日志"
             aria-label="日志"
             aria-pressed={showLogs}
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+            className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium transition ${
               showLogs
                 ? "bg-emerald-400 text-nb-ink"
                 : "bg-slate-800 text-slate-200 hover:bg-slate-700"
@@ -2114,7 +2114,7 @@ export function PokerTableView({
               onClick={() => setShowSettings(true)}
               title="设置"
               aria-label="设置"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
+              className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700"
             >
               <Settings className="h-4 w-4" />
               <span className="hidden 2xl:inline">设置</span>
@@ -2127,7 +2127,7 @@ export function PokerTableView({
             type="button"
             onClick={onLeave}
             title="离开房间"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 2xl:px-3 py-1.5 text-xs sm:text-sm font-medium text-rose-300 hover:bg-rose-500/20"
+            className="nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 2xl:px-3 py-1 text-xs sm:text-sm font-medium text-rose-300 hover:bg-rose-950"
           >
             <LogOut className="h-4 w-4" />
             <span className="hidden sm:inline">离开</span>
@@ -2142,10 +2142,10 @@ export function PokerTableView({
               onClick={() => onSetAway(!isAway)}
               title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局暂不发牌）"}
               aria-label={isAway ? "回到游戏" : "暂离游戏"}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold ${
+              className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${
                 isAway
-                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                  ? "bg-emerald-400 text-nb-ink"
+                  : "bg-amber-950 text-amber-200"
               }`}
             >
               <Coffee className="h-3.5 w-3.5" />
@@ -2158,7 +2158,7 @@ export function PokerTableView({
               type="button"
               onClick={handleStopClick}
               title="停止本场游戏并弹出结算面板"
-              className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-500/20 px-2 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+              className="hidden sm:nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-rose-950 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900"
             >
               <Square className="h-3 w-3 fill-current" />
               停止
@@ -2168,7 +2168,7 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => onRebuy(state.config.startingChips)}
-              className="inline-flex items-center gap-0.5 rounded-xl border border-amber-500/45 bg-amber-500/20 px-2 py-1.5 text-xs font-semibold text-amber-200"
+              className="nb-sm nb-press inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-2 py-1 text-xs font-bold text-nb-ink"
             >
               <Plus className="h-3.5 w-3.5" />
               补码
@@ -2182,7 +2182,7 @@ export function PokerTableView({
               setEmoteOpen(false);
               setMenuOpen((v) => !v);
             }}
-            className={`rounded-xl p-2 ${menuOpen ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-200"}`}
+            className={`nb-sm nb-press rounded-md p-1.5 ${menuOpen ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-200"}`}
           >
             <Ellipsis className="h-4 w-4" />
           </button>
@@ -2263,7 +2263,7 @@ export function PokerTableView({
                       setMenuOpen(false);
                       void item.run();
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium hover:bg-slate-800 ${
+                    className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm font-medium hover:bg-slate-800 ${
                       "danger" in item && item.danger ? "text-rose-300" : "text-slate-200"
                     }`}
                   >
@@ -2271,7 +2271,7 @@ export function PokerTableView({
                     {item.label}
                   </button>
                 ))}
-              <div className="mt-1 border-t border-slate-800 px-1.5 pb-1 pt-2">
+              <div className="mt-1 border-t-2 border-nb-ink px-1.5 pb-1 pt-2">
                 <VolumeSlider s={sound} />
               </div>
             </div>
@@ -2404,12 +2404,12 @@ export function PokerTableView({
                       onClick={() => onSetPaused(state.phase !== "paused")}
                       title={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
                       aria-label={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
-                      className={`inline-flex items-center gap-1 rounded-full border py-1 text-xs sm:text-sm font-medium transition ${
+                      className={`nb-sm nb-press inline-flex items-center gap-1 rounded-md py-[3px] text-xs sm:text-sm font-semibold transition ${
                         compactPills ? "px-2" : "px-3"
                       } ${narrowTable && handInProgress ? "invisible" : ""} ${
                         state.phase === "paused"
-                          ? "border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
-                          : "border-white/15 bg-black/40 text-slate-200 hover:bg-black/60"
+                          ? "bg-amber-400 text-nb-ink hover:bg-amber-300"
+                          : "bg-slate-800 text-slate-200 hover:bg-slate-700"
                       }`}
                     >
                       {state.phase === "paused" ? (

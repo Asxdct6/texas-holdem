@@ -802,3 +802,22 @@ body {
 .winner-glow-big {
   box-shadow: 6px 6px 0 var(--color-amber-400) !important;
 }
+
+/* Chips: flat discs. Cream edge marks, an ink rim, and a thin ink ring round the centre;
+   stacked chips are told apart by their rims instead of a soft shadow. */
+.poker-chip {
+  background: conic-gradient(
+    var(--color-nb-paper) 0 8%,
+    var(--chip) 0 25%,
+    var(--color-nb-paper) 0 33%,
+    var(--chip) 0 50%,
+    var(--color-nb-paper) 0 58%,
+    var(--chip) 0 75%,
+    var(--color-nb-paper) 0 83%,
+    var(--chip) 0
+  );
+  box-shadow: 0 0 0 1.5px var(--nb-ink);
+}
+.poker-chip::after {
+  box-shadow: 0 0 0 1px var(--nb-ink);
+}

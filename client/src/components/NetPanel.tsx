@@ -16,7 +16,7 @@ export function NetBadge({ rttMs }: { rttMs: number }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="到服务器的往返延迟，点开看详情"
-        className={`inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-xs font-mono hover:bg-slate-700 ${
+        className={`inline-flex items-center gap-1 rounded-md border-2 border-nb-ink bg-slate-800 px-2 py-0.5 text-xs font-mono hover:bg-slate-700 ${
           rttMs < 120 ? "text-emerald-300" : rttMs < 280 ? "text-amber-300" : "text-rose-300"
         }`}
       >
