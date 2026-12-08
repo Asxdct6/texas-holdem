@@ -227,6 +227,34 @@ const WIDE_QUERY = "(min-width: 640px)";
 /** Computers (a mouse or trackpad): the panel floats by default, covering a corner of the felt. */
 const DESKTOP_QUERY = "(hover: hover) and (pointer: fine)";
 
+/** An action as sent: enough to send it again after the link dropped (see unansweredRef). */
+interface SentAction {
+  type: ActionType;
+  amount?: number;
+  turnSeq: number;
+  handNumber: number;
+  label: string;
+}
+
+/** Is the turn this action was made on still ours, with that action still open? */
+function stillOurTurn(state: RoomStateView, sent: SentAction, away: boolean): boolean {
+  const a = state.availableActions;
+  if (!a || away || state.myPreAction) return false;
+  if (state.handNumber !== sent.handNumber || state.turnSeq !== sent.turnSeq) return false;
+  switch (sent.type) {
+    case "fold":
+      return a.canFold;
+    case "check":
+      return a.canCheck;
+    case "call":
+      return a.canCall;
+    case "bet":
+      return a.canBet;
+    case "raise":
+      return a.canRaise;
+  }
+}
+
 /**
  * Quick sizes. Pot fractions use standard pot-sized-raise maths. "N倍" raises to N times the
  * bet being faced: preflop that is N big blinds (an open), after an open it is the usual 3-bet
@@ -540,6 +568,7 @@ export function PokerTableView({
   /**
    * Action sent but not yet reflected by the server. On a ~400ms link this gives instant
    * feedback and blocks double clicks; it clears as soon as the table's turnSeq moves on.
+   * It stays through a dropped link while the action waits to be sent again.
    */
   const [pending, setPending] = useState<{
     label: string;
@@ -562,11 +591,48 @@ export function PokerTableView({
     if (pending && pending.turnSeq !== state.turnSeq) setPending(null);
   }, [state.turnSeq, pending]);
 
-  // If the link drops with a request in flight we can't know whether it landed. Unlock right
-  // away; a repeated click is safe because the server rejects a stale turnSeq.
+  /**
+   * The last action sent that the server has not answered. If the link drops first, it may never
+   * have arrived: it is sent again once the table is back, if that turn is still ours. The server
+   * takes an action only for the turn it was made on, so one that did arrive is not taken twice.
+   */
+  const unansweredRef = useRef<SentAction | null>(null);
+  /** The table as it was when the link dropped with an action unanswered; null otherwise. */
+  const droppedAtRef = useRef<RoomStateView | null>(null);
+
+  // Link dropped: an unanswered action keeps its button showing it (sent again on the way back),
+  // shown again if a slow answer had given the buttons back meanwhile. Without one, there is
+  // nothing to wait for.
   useEffect(() => {
-    if (!socketConnected) setPending(null);
+    if (socketConnected) return;
+    const sent = unansweredRef.current;
+    if (sent) {
+      droppedAtRef.current = state;
+      setPending((p) => p ?? { label: sent.label, turnSeq: sent.turnSeq, type: sent.type });
+    } else setPending(null);
+    // Only the moment the link drops matters (with the table as it was then).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [socketConnected]);
+
+  useEffect(() => {
+    const sent = unansweredRef.current;
+    const dropped = droppedAtRef.current;
+    if (dropped) {
+      // Wait for the table from the new connection (not the one we had when the link dropped).
+      if (!socketConnected || state === dropped) return;
+      droppedAtRef.current = null;
+      unansweredRef.current = null;
+      if (sent && stillOurTurn(state, sent, isAway)) sendAction(sent);
+      else setPending(null);
+      return;
+    }
+    // The turn moved on: whatever happened to that action, it is settled.
+    if (sent && (sent.turnSeq !== state.turnSeq || sent.handNumber !== state.handNumber)) {
+      unansweredRef.current = null;
+    }
+    // sendAction is a plain function of this render; only a new table or connection matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, socketConnected]);
 
   // Sync default raise amount when available actions change
   useEffect(() => {
@@ -1002,16 +1068,31 @@ export function PokerTableView({
         ),
       });
 
-    const seq = state.turnSeq;
-    setPending({ label: describeAction(type, amount), turnSeq: seq, type });
-    void onAction(type, amount, seq).then((res) => {
-      // On success the pending marker clears when the new turnSeq arrives (the server sends the
-      // state before the ack). On failure, give the buttons back.
-      if (!res?.ok) {
-        setPending((p) => (p && p.turnSeq === seq ? null : p));
-      }
+    sendAction({
+      type,
+      amount,
+      turnSeq: state.turnSeq,
+      handNumber: state.handNumber,
+      label: describeAction(type, amount),
     });
   };
+
+  function sendAction(sent: SentAction): void {
+    unansweredRef.current = sent;
+    setPending({ label: sent.label, turnSeq: sent.turnSeq, type: sent.type });
+    void onAction(sent.type, sent.amount, sent.turnSeq).then((res) => {
+      // The link dropped before the answer: keep it; it is sent again once the table is back.
+      if (res?.code === "OFFLINE") return;
+      // Answered (even with a refusal): it got there. Not answered in time on a slow link: it
+      // may still arrive, so a drop after this still sends it again.
+      if (res && unansweredRef.current === sent) unansweredRef.current = null;
+      // On success the pending marker clears when the new turnSeq arrives (the server sends the
+      // state before the ack). On failure or no answer, give the buttons back.
+      if (!res?.ok) {
+        setPending((p) => (p && p.turnSeq === sent.turnSeq ? null : p));
+      }
+    });
+  }
 
   const canModifyBetweenHands =
     state.street === "waiting" || state.street === "showdown";
@@ -2330,7 +2411,9 @@ export function PokerTableView({
                   <WifiOff className="h-4 w-4 shrink-0 animate-pulse" />
                   {serverRestarting
                     ? "服务器正在更新，马上自动恢复，牌局不会丢…"
-                    : "网络已断开，正在自动重连…（轮到你时倒计时仍在进行）"}
+                    : pending
+                      ? `网络已断开，正在自动重连…你刚才的「${pending.label}」连上后会自动补发`
+                      : "网络已断开，正在自动重连…（轮到你时倒计时仍在进行）"}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 rounded-full border border-amber-500/50 bg-amber-950/95 px-4 py-1.5 text-xs sm:text-sm font-medium text-amber-100 shadow-xl">

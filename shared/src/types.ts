@@ -347,7 +347,12 @@ export type AckCode =
   /** The request was based on an outdated view of the table; the client should just wait for the next state. */
   | "STALE"
   /** The request was already satisfied (e.g. hand already started); nothing to do. */
-  | "NOOP";
+  | "NOOP"
+  /**
+   * Never sent by the server: the client's own answer when the link dropped before the server's
+   * did (the request may or may not have arrived).
+   */
+  | "OFFLINE";
 
 export interface BasicAck {
   ok: boolean;
