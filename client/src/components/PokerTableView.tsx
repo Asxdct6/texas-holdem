@@ -1071,6 +1071,10 @@ export function PokerTableView({
       : me?.status === "playing"
         ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
         : "你已暂离游戏，下局暂不发牌"
+    : me && me.chips <= 0 && me.status === "sitting_out"
+      ? state.config.allowRebuy
+        ? "你已出局：点「补码」就能回到游戏"
+        : "你已出局，可以留下观战到本场结束"
     : preActionExecuting
       ? "轮到你了，正在执行预选操作…"
     : avail

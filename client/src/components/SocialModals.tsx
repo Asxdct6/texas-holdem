@@ -230,7 +230,7 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                     <th className="w-8">#</th>
                     <th>玩家</th>
                     <th className="text-right">盈亏</th>
-                    <th className="text-right" title="有人筹码归零、本场自动结算时，筹码第一的场次">冠军</th>
+                    <th className="text-right" title="本场自动结算时（出局人数到了房主的设定，或只剩一人）筹码第一的场次">冠军</th>
                     <th className="text-right">场次</th>
                     <th className="hidden text-right sm:table-cell">胜局</th>
                   </tr>
@@ -279,7 +279,7 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
             </div>
           )}
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-            按筹码盈亏排名。只算个人账号之间的对局：公共账号的游客和 Bot 不计入，只有你一个人对 Bot 的局也不算。有人筹码归零、本场自动结算时，筹码第一的人记一次冠军（房主手动停止的场次不评冠军）。
+            按筹码盈亏排名。只算个人账号之间的对局：公共账号的游客和 Bot 不计入，只有你一个人对 Bot 的局也不算。本场自动结算时（出局人数到了房主的设定，或只剩一人），筹码第一的人记一次冠军；房主手动停止的场次不评冠军。
           </p>
 
           {me.isAdmin && season.id === data.current.id && (

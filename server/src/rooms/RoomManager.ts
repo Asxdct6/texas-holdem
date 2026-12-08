@@ -1126,7 +1126,7 @@ export class RoomManager {
         ) {
           return;
         }
-        // Whenever ANY player has busted out (chips <= 0), conclude the match and show settlement
+        // The host's end rule is met (enough players out, or only one left): settle the match.
         if (settleReason) {
           this.concludeMatch(ctx, settleReason);
           this.syncTimersAfterStateChange(ctx);
@@ -1245,22 +1245,10 @@ export class RoomManager {
 
   private resetDefaultRoom(ctx: RoomContext): void {
     this.clearRoomTimers(ctx);
-    const { maxPlayers, startingChips, smallBlind, bigBlind, enableBlindEscalation, blindEscalationHands, allowRebuy, actionTimeoutSec, showHandHints } =
-      ctx.table.config;
+    // The host's rules carry over (every field, so new ones are not forgotten); the password does not.
     const table = new PokerTable(
       DEFAULT_ROOM_CODE,
-      {
-        maxPlayers,
-        startingChips,
-        smallBlind,
-        bigBlind,
-        enableBlindEscalation,
-        blindEscalationHands,
-        allowRebuy,
-        actionTimeoutSec,
-        showHandHints,
-        hasPassword: false,
-      },
+      { ...ctx.table.config, hasPassword: false },
       this.tableHooks(DEFAULT_ROOM_CODE),
     );
     table.addLog("所有玩家已离开，默认房间已重置等待下一局", "system");

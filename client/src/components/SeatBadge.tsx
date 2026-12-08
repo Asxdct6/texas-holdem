@@ -329,6 +329,10 @@ export function SeatBadge({
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-amber-300">
               暂离中
             </span>
+          ) : player.chips <= 0 && player.status === "sitting_out" ? (
+            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-bold text-rose-300">
+              已出局
+            </span>
           ) : equity !== undefined ? (
             <span
               key={equity}

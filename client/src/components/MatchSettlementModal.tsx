@@ -90,6 +90,9 @@ export function MatchSettlementModal({
   const losers = rows.filter(isLoser);
   const primaryWinner = winners[0] ?? rows[0];
   const bustedNames = bustedRows.map((r) => r.nickname).join("、");
+  // Several out: the ranking lists them last-out first, so reversed it is the order they went out.
+  const outOrder = [...bustedRows].reverse();
+  const multiOut = outOrder.length > 1;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -217,29 +220,48 @@ export function MatchSettlementModal({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-black text-white shadow">
                       <span>🚻</span>
-                      {bustedRows.length > 0 ? "本场败者 · 淘汰出局" : "本场败者 · 垫底"}
+                      {multiOut
+                        ? `淘汰出局 · ${outOrder.length} 人`
+                        : bustedRows.length > 0
+                          ? "本场败者 · 淘汰出局"
+                          : "本场败者 · 垫底"}
                     </span>
-                    <span className="font-mono text-xs font-bold text-rose-200/90">
-                      {losers[0].handsWon}/{losers[0].handsPlayed} 胜
-                    </span>
+                    {!multiOut && (
+                      <span className="font-mono text-xs font-bold text-rose-200/90">
+                        {losers[0].handsWon}/{losers[0].handsPlayed} 胜
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-2">
-                    <div className="truncate text-base font-black text-rose-100">
-                      {losers.map((l) => l.nickname).join("、")}
-                    </div>
-                    <div className="shrink-0 font-mono text-sm font-black text-rose-300">
-                      {losers[0].netProfit > 0
-                        ? `+${losers[0].netProfit}`
-                        : losers[0].netProfit}
-                    </div>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-rose-200/80">
-                    最终筹码{" "}
-                    <span className="font-mono font-black text-rose-300">
-                      {losers[0].finalChips}
-                    </span>
-                    {bustedRows.length > 0 && "（已归零阵亡）"}
-                  </div>
+                  {multiOut ? (
+                    <>
+                      <div className="mt-2 text-base font-black leading-snug text-rose-100">
+                        {outOrder.map((r) => r.nickname).join(" → ")}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-rose-200/80">
+                        按出局先后，最先出局的 {outOrder[0].nickname} 垫底
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mt-2 flex items-baseline justify-between gap-2">
+                        <div className="truncate text-base font-black text-rose-100">
+                          {losers.map((l) => l.nickname).join("、")}
+                        </div>
+                        <div className="shrink-0 font-mono text-sm font-black text-rose-300">
+                          {losers[0].netProfit > 0
+                            ? `+${losers[0].netProfit}`
+                            : losers[0].netProfit}
+                        </div>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-rose-200/80">
+                        最终筹码{" "}
+                        <span className="font-mono font-black text-rose-300">
+                          {losers[0].finalChips}
+                        </span>
+                        {bustedRows.length > 0 && "（已归零阵亡）"}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
