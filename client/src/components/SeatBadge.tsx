@@ -52,6 +52,8 @@ interface SeatBadgeProps {
   /** Tapping the nameplate (emotes: throw something at them, or pick one for yourself). */
   onSelect?: () => void;
   onKick?: (playerId: string) => void;
+  /** An empty seat you may move to (between hands). */
+  onSit?: () => void;
 }
 
 export function SeatBadge({
@@ -77,14 +79,26 @@ export function SeatBadge({
   equityDelay = 0,
   onSelect,
   onKick,
+  onSit,
 }: SeatBadgeProps) {
   if (!player) {
+    const size = compact ? "w-20 sm:w-28 short:w-20 px-2 py-1.5" : "w-24 sm:w-34 short:w-24 px-3 py-2.5 short:py-1.5";
+    const look = "rounded-xl border border-dashed text-center text-xs sm:text-sm short:text-xs font-medium";
+    if (onSit) {
+      return (
+        <button
+          type="button"
+          onClick={onSit}
+          title={`换到 ${seatIndex + 1} 号座位`}
+          className={`${size} ${look} border-emerald-300/50 bg-slate-950/45 text-slate-300 hover:border-emerald-300 hover:bg-emerald-950/60 hover:text-emerald-100`}
+        >
+          空位 {seatIndex + 1}
+          <span className="block text-[10px] font-normal text-emerald-300/80">点这里换座</span>
+        </button>
+      );
+    }
     return (
-      <div
-        className={`${
-          compact ? "w-20 sm:w-28 short:w-20 px-2 py-1.5" : "w-24 sm:w-34 short:w-24 px-3 py-2.5 short:py-1.5"
-        } rounded-xl border border-dashed border-emerald-300/30 bg-slate-950/45 text-center text-xs sm:text-sm short:text-xs font-medium text-slate-400`}
-      >
+      <div className={`${size} ${look} border-emerald-300/30 bg-slate-950/45 text-slate-400`}>
         空位 {seatIndex + 1}
       </div>
     );

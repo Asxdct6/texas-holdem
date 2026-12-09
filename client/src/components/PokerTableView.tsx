@@ -111,6 +111,10 @@ interface PokerTableViewProps {
     },
   ) => void;
   onKick: (playerId: string) => void;
+  /** A site admin: may remove anyone at any time (the host included). */
+  isAdmin?: boolean;
+  /** Move to an empty seat (between hands). */
+  onChangeSeat: (seatIndex: number) => void;
   onLeave: () => void;
   onFetchLedger: () => Promise<RoomLedgerView | null>;
   onFetchDemos: () => Promise<HandDemoSummary[]>;
@@ -445,6 +449,8 @@ export function PokerTableView({
   onRemoveBots,
   onUpdateConfig,
   onKick,
+  isAdmin = false,
+  onChangeSeat,
   onLeave,
   onFetchLedger,
   onFetchDemos,
@@ -2712,10 +2718,15 @@ export function PokerTableView({
                   bigBlind={state.currentBigBlind}
                   countdown={state.activeSeat === slot.seatIndex ? turnClock : null}
                   canKick={
-                    Boolean(isHost) &&
-                    canModifyBetweenHands &&
+                    ((Boolean(isHost) && canModifyBetweenHands) || isAdmin) &&
                     Boolean(slot.player) &&
+                    !slot.player?.leaving &&
                     slot.player?.playerId !== state.myPlayerId
+                  }
+                  onSit={
+                    !slot.player && me && !me.leaving && canModifyBetweenHands
+                      ? () => onChangeSeat(slot.seatIndex)
+                      : undefined
                   }
                   fourColor={fourColor}
                   compact={state.config.maxPlayers >= 7 || (narrowTable && state.config.maxPlayers >= 5)}
