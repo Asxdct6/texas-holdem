@@ -133,4 +133,71 @@ describe("BotPlayer personalities", () => {
     };
     expect(avgBet("BOT-汰渍")).toBeGreaterThan(avgBet("BOT-泊位") * 2);
   });
+
+  it("never shoves a weak hand, even 猫入", () => {
+    for (let i = 0; i < 400; i++) {
+      for (const avail of [CHECK_OR_BET_AVAIL, CALL_OR_RAISE_AVAIL]) {
+        const d = decideBotAction({
+          nickname: "BOT-猫入",
+          holeCards: ["7c", "2d"],
+          communityCards: ["Ah", "Ks", "9d"],
+          avail,
+          totalPot: 120,
+          bigBlind: 10,
+          chips: 1000,
+        });
+        expect(d.amount ?? 0).toBeLessThan(1000);
+      }
+    }
+  });
+
+  it("stops re-raising after four raises on a street", () => {
+    for (let i = 0; i < 200; i++) {
+      const d = decideBotAction({
+        nickname: "BOT-猫入",
+        holeCards: ["As", "Ad"],
+        communityCards: ["Ah", "Ks", "9d"],
+        avail: CALL_OR_RAISE_AVAIL,
+        totalPot: 600,
+        bigBlind: 10,
+        chips: 1000,
+        raisesThisStreet: 4,
+      });
+      expect(d.type).toBe("call");
+    }
+  });
+
+  it("does not count the board's own two pair as a hand", () => {
+    const facingBigBet: AvailableActions = { ...CALL_OR_RAISE_AVAIL, callAmount: 400, canRaise: false };
+    for (let i = 0; i < 200; i++) {
+      const d = decideBotAction({
+        nickname: "BOT-梅叔",
+        holeCards: ["7c", "3h"],
+        communityCards: ["Ah", "Ad", "Kc", "Ks", "2d"],
+        avail: facingBigBet,
+        totalPot: 600,
+        bigBlind: 10,
+        chips: 1000,
+      });
+      expect(d.type).toBe("fold");
+    }
+  });
+
+  it("folds junk before the flop instead of limping", () => {
+    let calls = 0;
+    for (let i = 0; i < 400; i++) {
+      const d = decideBotAction({
+        nickname: "BOT-梅叔",
+        holeCards: ["8c", "3d"],
+        communityCards: [],
+        avail: { ...CALL_OR_RAISE_AVAIL, callAmount: 10, canRaise: false },
+        totalPot: 15,
+        bigBlind: 10,
+        chips: 1000,
+        raisesThisStreet: 0,
+      });
+      if (d.type !== "fold") calls++;
+    }
+    expect(calls).toBe(0);
+  });
 });

@@ -2,9 +2,9 @@ import type { ActionType, AvailableActions, Card } from "@holdem/shared";
 import { evaluateSevenCards } from "../engine/evaluator.js";
 
 export type BotPersonality =
-  | "big_bet" // 汰渍：倾向下大注
+  | "big_bet" // 汰渍：下注偏大
   | "bluffer" // 村叔：倾向诈唬
-  | "allin" // 猫入：倾向 All-in
+  | "allin" // 猫入：好牌爱 All-in
   | "balanced" // 牢字、梅叔、绷绷、牢咔：平衡打法
   | "rookie"; // 泊位：表现新手
 
@@ -19,7 +19,7 @@ interface PersonalityProfile {
   raiseThreshold: number;
   /** Probability to raise (vs call) when strength >= raiseThreshold. */
   valueRaiseChance: number;
-  /** Probability that a bet/raise turns into an All-in shove. */
+  /** Probability that a bet/raise with a strong hand (SHOVE_MIN_STRENGTH) turns into an All-in. */
   allInChance: number;
   /** Pot-fraction range [normalFrac, strongFrac] when betting/raising. */
   betFrac: [number, number];
@@ -27,44 +27,49 @@ interface PersonalityProfile {
   callLooseness: number;
   /** Probability to passive-call even with a strong hand (rookie slow-play). */
   passiveStrongCallChance: number;
+  /** Minimum strength to put chips in voluntarily before the flop (lower = plays more hands). */
+  preflopPlay: number;
 }
 
 const PROFILES: Record<BotPersonality, PersonalityProfile> = {
-  // 汰渍：爱打大底池，下注/加注频率高且尺度偏大（0.9x ~ 1.5x 池）
+  // 汰渍：下注频率高且尺度偏大（0.7x ~ 1x 池）
   big_bet: {
     betThreshold: 0.45,
     bluffBetChance: 0.14,
     bluffRaiseChance: 0.1,
     raiseThreshold: 0.66,
-    valueRaiseChance: 0.72,
-    allInChance: 0.15,
-    betFrac: [0.9, 1.5],
+    valueRaiseChance: 0.6,
+    allInChance: 0.06,
+    betFrac: [0.7, 1.0],
     callLooseness: 0.06,
     passiveStrongCallChance: 0,
+    preflopPlay: 0.53,
   },
   // 村叔：高频开枪诈唬与反加偷池
   bluffer: {
     betThreshold: 0.48,
     bluffBetChance: 0.45,
-    bluffRaiseChance: 0.34,
+    bluffRaiseChance: 0.25,
     raiseThreshold: 0.7,
     valueRaiseChance: 0.65,
-    allInChance: 0.1,
-    betFrac: [0.55, 0.95],
+    allInChance: 0.03,
+    betFrac: [0.5, 0.75],
     callLooseness: 0.08,
     passiveStrongCallChance: 0,
+    preflopPlay: 0.52,
   },
-  // 猫入：一言不合就 All-in
+  // 猫入：牌好时最爱 All-in（但不拿烂牌推）
   allin: {
     betThreshold: 0.44,
-    bluffBetChance: 0.24,
-    bluffRaiseChance: 0.25,
-    raiseThreshold: 0.54,
-    valueRaiseChance: 0.82,
-    allInChance: 0.78,
-    betFrac: [0.85, 1.3],
+    bluffBetChance: 0.18,
+    bluffRaiseChance: 0.15,
+    raiseThreshold: 0.62,
+    valueRaiseChance: 0.65,
+    allInChance: 0.35,
+    betFrac: [0.6, 0.9],
     callLooseness: 0.22,
     passiveStrongCallChance: 0,
+    preflopPlay: 0.5,
   },
   // 牢字、梅叔、绷绷（及牢咔）：标准平衡打法
   balanced: {
@@ -73,10 +78,11 @@ const PROFILES: Record<BotPersonality, PersonalityProfile> = {
     bluffRaiseChance: 0.06,
     raiseThreshold: 0.75,
     valueRaiseChance: 0.58,
-    allInChance: 0.04,
+    allInChance: 0.02,
     betFrac: [0.45, 0.75],
     callLooseness: 0.02,
     passiveStrongCallChance: 0.05,
+    preflopPlay: 0.56,
   },
   // 泊位：新手风格（爱跟注看牌、很少加注、下注偏小、偶尔无脑跟或被动过牌）
   rookie: {
@@ -85,10 +91,11 @@ const PROFILES: Record<BotPersonality, PersonalityProfile> = {
     bluffRaiseChance: 0.02,
     raiseThreshold: 0.88,
     valueRaiseChance: 0.22,
-    allInChance: 0.02,
+    allInChance: 0,
     betFrac: [0.22, 0.38],
     callLooseness: 0.26,
     passiveStrongCallChance: 0.45,
+    preflopPlay: 0.46,
   },
 };
 
@@ -149,8 +156,22 @@ function preflopStrength(cards: Card[]): number {
   return Math.min(0.92, score);
 }
 
+/** The category the board alone makes (0=StraightFlush .. 8=HighCard), which everyone shares. */
+function boardCategory(board: Card[]): number {
+  if (board.length === 5) return evaluateSevenCards([], board).category;
+  const counts = new Map<string, number>();
+  for (const c of board) counts.set(c[0], (counts.get(c[0]) ?? 0) + 1);
+  const sizes = [...counts.values()].sort((a, b) => b - a);
+  if (sizes[0] === 4) return 1;
+  if (sizes[0] === 3) return 5;
+  if (sizes[0] === 2) return sizes[1] === 2 ? 6 : 7;
+  return 8;
+}
+
 function postflopStrength(holeCards: Card[], communityCards: Card[]): number {
   const { category } = evaluateSevenCards(holeCards, communityCards);
+  // The board's own pair or straight is everyone's: holding nothing more is holding nothing.
+  if (category === boardCategory(communityCards)) return 0.22;
   // category: 0=StraightFlush .. 8=HighCard
   switch (category) {
     case 0:
@@ -173,6 +194,9 @@ function postflopStrength(holeCards: Card[], communityCards: Card[]): number {
   }
 }
 
+/** Only hands at least this strong are ever shoved: an All-in is never a bluff. */
+const SHOVE_MIN_STRENGTH = 0.72;
+
 export interface BotDecision {
   type: ActionType;
   amount?: number;
@@ -190,6 +214,8 @@ export function decideBotAction(params: {
   totalPot: number;
   bigBlind: number;
   chips: number;
+  /** Bets and raises already made on this street (not counting blinds). */
+  raisesThisStreet?: number;
 }): BotDecision {
   const {
     nickname,
@@ -201,6 +227,7 @@ export function decideBotAction(params: {
     bigBlind,
     chips,
   } = params;
+  const raises = params.raisesThisStreet ?? (avail.callAmount > 0 ? 1 : 0);
 
   const personality = forcedPersonality ?? getBotPersonality(nickname);
   const profile = PROFILES[personality];
@@ -219,13 +246,18 @@ export function decideBotAction(params: {
 
   // Facing a bet
   if (avail.canCall) {
+    // Every raise already made this street raises the bar for another, and after four it is
+    // call or fold: otherwise two bots re-raise each other up to All-in.
+    const raiseBar = profile.raiseThreshold + 0.1 * Math.max(0, raises - 1);
+    const mayRaise = avail.canRaise && raises < 4;
     const canValueRaise =
-      avail.canRaise &&
-      strength >= profile.raiseThreshold &&
-      Math.random() < profile.valueRaiseChance;
+      mayRaise && strength >= raiseBar && Math.random() < profile.valueRaiseChance;
+    // A bluff raise is a steal (the first raise before the flop) or a raise of a single bet after
+    // it, never a re-raise.
     const canBluffRaise =
-      avail.canRaise &&
-      strength < profile.raiseThreshold &&
+      mayRaise &&
+      raises < (communityCards.length < 3 ? 1 : 2) &&
+      strength < raiseBar &&
       Math.random() < profile.bluffRaiseChance;
 
     if (canValueRaise || canBluffRaise) {
@@ -240,21 +272,29 @@ export function decideBotAction(params: {
       return { type: "call" };
     }
 
+    // Before the flop a hand not worth playing is folded, whatever the price: when every bot
+    // limps every hand, seven-way pots grow until any bet is an All-in.
+    if (communityCards.length < 3 && strength < profile.preflopPlay) {
+      return { type: "fold" };
+    }
+
     // Rookie sometimes calls almost anything if not facing an all-in shove
     if (
       personality === "rookie" &&
-      avail.callAmount <= chips * 0.35 &&
+      avail.callAmount <= chips * 0.2 &&
       Math.random() < 0.45
     ) {
       return { type: "call" };
     }
 
-    // All-in personality rarely folds medium+ hands
+    // Anything more than a small bet needs a hand, and calling off much of the stack a good one,
+    // however good the price. Loose personalities (猫入, 泊位) need less.
+    const commit = Math.min(1, avail.callAmount / Math.max(1, chips));
     const callThreshold = Math.max(
       0.08,
-      Math.min(0.75, potOdds + 0.18 - profile.callLooseness),
+      Math.min(0.82, potOdds + 0.15 + commit * 0.25) - profile.callLooseness,
     );
-    if (strength < callThreshold && avail.callAmount > chips * 0.15) {
+    if (strength < callThreshold && avail.callAmount > bigBlind * 2) {
       return { type: "fold" };
     }
     if (strength < potOdds * (0.95 - profile.callLooseness)) {
@@ -288,7 +328,7 @@ function pickBet(
   strength: number,
   profile: PersonalityProfile,
 ): BotDecision {
-  if (Math.random() < profile.allInChance) {
+  if (strength >= SHOVE_MIN_STRENGTH && Math.random() < profile.allInChance) {
     return { type: "bet", amount: avail.maxBetOrRaiseTo };
   }
   const [lowFrac, highFrac] = profile.betFrac;
@@ -308,7 +348,7 @@ function pickRaise(
   strength: number,
   profile: PersonalityProfile,
 ): BotDecision {
-  if (Math.random() < profile.allInChance) {
+  if (strength >= SHOVE_MIN_STRENGTH && Math.random() < profile.allInChance) {
     return { type: "raise", amount: avail.maxBetOrRaiseTo };
   }
   const [lowFrac, highFrac] = profile.betFrac;
