@@ -23,6 +23,12 @@
     height: 100%;
     overflow-x: hidden;
   }
+  /* The page is dark already (see the meta tag in index.html): browsers that darken light pages
+     (Chrome's Auto Dark Theme, in-app browsers) leave it as it is, and their own controls
+     (scrollbars, inputs) come out dark too. */
+  :root {
+    color-scheme: dark;
+  }
 }
 
 /* The felt's colours. Registered, so a change of colour (the chip leader's, see theme.ts) fades
