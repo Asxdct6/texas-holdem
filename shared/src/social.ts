@@ -56,6 +56,7 @@ export const EMOTES = {
   shock: { kind: "emoji", text: "😱" },
   sleep: { kind: "emoji", text: "😴" },
   clown: { kind: "emoji", text: "🤡" },
+  niu: { kind: "emoji", text: "🐮" },
   // phrases
   hurry: { kind: "phrase", text: "快点吧，等到花儿都谢了" },
   bluff: { kind: "phrase", text: "我不信，你在诈唬" },

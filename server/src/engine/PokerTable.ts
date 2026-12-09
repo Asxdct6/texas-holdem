@@ -368,6 +368,27 @@ export class PokerTable {
     return player;
   }
 
+  /** Moves a player to an empty seat, between hands. */
+  public moveSeat(playerId: string, seatIndex: unknown): void {
+    const player = this.getPlayer(playerId);
+    if (!player || player.leaving) throw new Error("你不在座位上");
+    if (
+      typeof seatIndex !== "number" ||
+      !Number.isInteger(seatIndex) ||
+      seatIndex < 0 ||
+      seatIndex >= this.config.maxPlayers
+    ) {
+      throw new Error("没有这个座位");
+    }
+    if (seatIndex === player.seatIndex) return;
+    if (this.isHandInProgress()) throw new Error("请在本手牌结束后再换座");
+    if (this.playersBySeat.has(seatIndex)) throw new Error("这个座位已经有人了");
+    this.playersBySeat.delete(player.seatIndex);
+    player.seatIndex = seatIndex;
+    this.playersBySeat.set(seatIndex, player);
+    this.addLog(`${player.nickname} 换到了 ${seatIndex + 1} 号座位`, "system");
+  }
+
   /**
    * Toggles a player's "暂离游戏" (sit-out) state.
    * Returns true if changed, false if already in the requested state.
@@ -459,16 +480,25 @@ export class PokerTable {
    * Instead they are folded (if still able to act) and marked `leaving`; the seat is freed when
    * the next hand starts. An all-in player who leaves keeps a live hand, as in a casino.
    */
-  public removePlayer(playerId: string): { wasHost: boolean; deferred: boolean } {
+  public removePlayer(
+    playerId: string,
+    /** Who takes over as host if this was the host (an admin who removed them), if still here. */
+    preferHostId?: string,
+  ): { wasHost: boolean; deferred: boolean } {
     const player = this.getPlayer(playerId);
     if (!player || player.leaving) return { wasHost: false, deferred: false };
 
     const wasHost = player.isHost;
     if (wasHost) {
       player.isHost = false;
-      const next = this.getOrderedPlayers().find(
+      // Someone who is here: the one asked for, else a connected player, else anyone left.
+      const humans = this.getOrderedPlayers().filter(
         (p) => !p.isBot && !p.leaving && p.playerId !== playerId,
       );
+      const next =
+        humans.find((p) => p.playerId === preferHostId) ??
+        humans.find((p) => p.connected) ??
+        humans[0];
       if (next) {
         next.isHost = true;
         this.addLog(`${next.nickname} 成为新房主`, "system");

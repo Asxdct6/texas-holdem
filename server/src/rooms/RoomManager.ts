@@ -601,34 +601,44 @@ export class RoomManager {
       return { ok: true };
     });
 
+    // The host removes players between hands. An admin (site account) removes anyone at any
+    // time, the host included, so an absent host cannot hold a room up; removing the host makes
+    // the admin the host. A player removed during a hand is folded and leaves when it ends.
     this.handle<{ targetPlayerId: string }>(socket, "room:kick", (payload): BasicAck => {
       const { ctx, player } = this.requireSocketContext(socket);
-      if (!player.isHost) {
+      const isAdmin = Boolean(identityOf(socket).user?.isAdmin);
+      if (!player.isHost && !isAdmin) {
         throw new Error("只有房主可以移除玩家");
       }
       if (payload?.targetPlayerId === player.playerId) {
         throw new Error("不能踢出自己");
       }
-      if (ctx.table.isHandInProgress()) {
+      if (!isAdmin && ctx.table.isHandInProgress()) {
         throw new Error("请在当前手牌结束后再移除玩家");
       }
       const targetId = payload?.targetPlayerId;
-      if (!targetId || !ctx.table.getPlayer(targetId)) {
+      const target = targetId ? ctx.table.getPlayer(targetId) : undefined;
+      if (!targetId || !target || target.leaving) {
         throw new Error("玩家不存在");
       }
       const targetSocketId = ctx.playerSockets.get(targetId);
-      for (const [tok, pId] of ctx.sessions.entries()) {
-        if (pId === targetId) ctx.sessions.delete(tok);
-      }
-      ctx.playerSockets.delete(targetId);
-      ctx.table.removePlayer(targetId);
+      this.removeSeat(ctx, targetId, isAdmin ? player.playerId : undefined);
       if (targetSocketId) {
         const targetSocket = this.io.sockets.sockets.get(targetSocketId);
         if (targetSocket) {
-          targetSocket.emit("room:kicked", { reason: "你已被房主移出房间" });
+          targetSocket.emit("room:kicked", {
+            reason: player.isHost && !isAdmin ? "你已被房主移出房间" : "你已被管理员移出房间",
+          });
           this.unbindSocket(targetSocket);
         }
       }
+      return { ok: true };
+    });
+
+    this.handle<{ seatIndex?: number }>(socket, "room:change_seat", (payload): BasicAck => {
+      const { ctx, player } = this.requireSocketContext(socket);
+      ctx.table.moveSeat(player.playerId, payload?.seatIndex);
+      ctx.lastActivityAt = Date.now();
       this.broadcastRoom(ctx);
       return { ok: true };
     });
@@ -790,12 +800,12 @@ export class RoomManager {
   }
 
   /** Takes a player off the table for good: their tokens stop working; an empty room closes. */
-  private removeSeat(ctx: RoomContext, playerId: string): void {
+  private removeSeat(ctx: RoomContext, playerId: string, preferHostId?: string): void {
     for (const [tok, pId] of ctx.sessions.entries()) {
       if (pId === playerId) ctx.sessions.delete(tok);
     }
     ctx.playerSockets.delete(playerId);
-    ctx.table.removePlayer(playerId);
+    ctx.table.removePlayer(playerId, preferHostId);
     ctx.lastActivityAt = Date.now();
 
     const hasHuman = ctx.table

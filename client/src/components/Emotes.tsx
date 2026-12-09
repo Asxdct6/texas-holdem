@@ -222,7 +222,7 @@ export function EmotePicker({
             : "fx-fade-up absolute right-2 top-full z-50 mt-1.5 w-[min(20rem,calc(100vw-1rem))] rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
         }
       >
-        <div className="grid grid-cols-8 gap-0.5">
+        <div className="grid grid-cols-9 gap-0.5">
           {ids("emoji").map((id) => (
             <button
               key={id}

@@ -603,6 +603,8 @@ function GameApp({
           onKick={(targetPlayerId: string) =>
             emitChecked("room:kick", { targetPlayerId })
           }
+          isAdmin={Boolean(account?.isAdmin)}
+          onChangeSeat={(seatIndex: number) => emitChecked("room:change_seat", { seatIndex })}
           onLeave={handleLeave}
           onFetchLedger={handleFetchLedger}
           onFetchDemos={handleFetchDemos}
