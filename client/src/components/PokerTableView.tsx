@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -565,6 +566,39 @@ export function PokerTableView({
   /** Quick size the player picked (highlighted while the amount still matches it). */
   const [presetPick, setPresetPick] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Phones and tablets: when the header's buttons would not fit beside the room code, blinds and
+  // latency, all but 暂离 fold into the ⋯ menu (they used to run under the latency badge).
+  // Measured as if unfolded: folded buttons stay laid out, out of the flow and invisible.
+  const headerRef = useRef<HTMLElement>(null);
+  const headerLeftRef = useRef<HTMLDivElement>(null);
+  const headerRightRef = useRef<HTMLDivElement>(null);
+  const [foldHeader, setFoldHeader] = useState(false);
+  const measureHeader = useCallback(() => {
+    const header = headerRef.current;
+    const left = headerLeftRef.current;
+    const right = headerRightRef.current;
+    if (!header || !left || !right || right.offsetWidth === 0) return; // wide header showing
+    const hs = getComputedStyle(header);
+    const room = header.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
+    const gap = parseFloat(getComputedStyle(right).columnGap) || 0;
+    let need = left.scrollWidth + (parseFloat(hs.columnGap) || 0) - gap;
+    for (const el of Array.from(right.children) as HTMLElement[]) {
+      if (el.offsetWidth > 0) need += el.offsetWidth + gap;
+    }
+    setFoldHeader(need > room);
+  }, []);
+  // After every render (the badge's text, a 补码 button appearing...), and on every resize.
+  useLayoutEffect(measureHeader);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const ro = new ResizeObserver(measureHeader);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, [measureHeader]);
+  /** Folded away: laid out (to be measured) but out of the flow and invisible. */
+  const foldedCls = foldHeader ? " invisible absolute" : "";
   /**
    * Action sent but not yet reflected by the server. On a ~400ms link this gives instant
    * feedback and blocks double clicks; it clears as soon as the table's turnSeq moves on.
@@ -1182,7 +1216,9 @@ export function PokerTableView({
         : "你已暂离游戏，下局暂不发牌"
     : me && me.chips <= 0 && me.status === "sitting_out"
       ? state.config.allowRebuy
-        ? "你已出局：点「补码」就能回到游戏"
+        ? foldHeader
+          ? "你已出局：点右上角「⋯」里的「补码」就能回到游戏"
+          : "你已出局：点「补码」就能回到游戏"
         : "你已出局，可以留下观战到本场结束"
     : preActionExecuting
       ? "轮到你了，正在执行预选操作…"
@@ -1421,6 +1457,7 @@ export function PokerTableView({
     me &&
     (canModifyBetweenHands ||
       (me.status !== "playing" && me.status !== "allin"));
+
 
   const gridRootClass =
     effectiveMode === "right"
@@ -1962,8 +1999,11 @@ export function PokerTableView({
   return (
     <div className={gridRootClass}>
       {/* Top Bar */}
-      <header className="relative z-30 col-span-full flex items-center justify-between gap-2 border-b-2 border-nb-ink bg-slate-900 px-3 py-2 sm:py-2.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+      <header
+        ref={headerRef}
+        className="relative z-30 col-span-full flex items-center justify-between gap-2 border-b-2 border-nb-ink bg-slate-900 px-3 py-2 sm:py-2.5 sm:px-5"
+      >
+        <div ref={headerLeftRef} className="flex min-w-0 items-center gap-2 sm:gap-3">
           <div className="flex shrink-0 items-center gap-1.5 rounded-md border-2 border-nb-ink bg-slate-800 px-2.5 py-1 text-sm sm:px-3 sm:text-base font-mono font-bold text-emerald-300">
             <span>
               <span className="hidden sm:inline">房号 </span>
@@ -2229,7 +2269,11 @@ export function PokerTableView({
         </div>
 
         {/* Narrower screens: one row; everything else lives in the menu */}
-        <div className="flex shrink-0 items-center gap-1.5 xl:hidden short:flex">
+        {/* On top of the left side, should it still run over (the narrowest phones). */}
+        <div
+          ref={headerRightRef}
+          className="relative z-10 flex shrink-0 items-center gap-1.5 bg-slate-900 xl:hidden short:flex"
+        >
           {me && (
             <button
               type="button"
@@ -2252,7 +2296,7 @@ export function PokerTableView({
               type="button"
               onClick={handleStopClick}
               title="停止本场游戏并弹出结算面板"
-              className="nb-sm nb-press hidden items-center gap-1 rounded-md bg-rose-950 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900 sm:inline-flex"
+              className={`nb-sm nb-press hidden items-center gap-1 rounded-md bg-rose-950 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900 sm:inline-flex${foldedCls}`}
             >
               <Square className="h-3 w-3 fill-current" />
               停止
@@ -2262,7 +2306,7 @@ export function PokerTableView({
             <button
               type="button"
               onClick={() => onRebuy(state.config.startingChips)}
-              className="nb-sm nb-press inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-2 py-1 text-xs font-bold text-nb-ink"
+              className={`nb-sm nb-press inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-2 py-1 text-xs font-bold text-nb-ink${foldedCls}`}
             >
               <Plus className="h-3.5 w-3.5" />
               补码
@@ -2276,9 +2320,13 @@ export function PokerTableView({
               setEmoteOpen(false);
               setMenuOpen((v) => !v);
             }}
-            className={`nb-sm nb-press rounded-md p-1.5 ${menuOpen ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-200"}`}
+            className={`nb-sm nb-press relative rounded-md p-1.5 ${menuOpen ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-200"}`}
           >
             <Ellipsis className="h-4 w-4" />
+            {/* 补码 is in here now. */}
+            {foldHeader && canRebuyNow && (
+              <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-nb-ink bg-amber-400" />
+            )}
           </button>
         </div>
         {menuOpen && (
@@ -2292,6 +2340,14 @@ export function PokerTableView({
                       icon: Coffee,
                       label: isAway ? "回到游戏" : "暂离游戏",
                       run: () => onSetAway(!isAway),
+                    }
+                  : null,
+                foldHeader && canRebuyNow
+                  ? {
+                      key: "rebuy",
+                      icon: Plus,
+                      label: `补码 +${state.config.startingChips}`,
+                      run: () => onRebuy(state.config.startingChips),
                     }
                   : null,
                 isHost && emptySeatCount > 0

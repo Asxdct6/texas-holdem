@@ -66,7 +66,9 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
-      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+      {/* At most the screen's height, the form scrolling inside: on a landscape phone it used to
+          run off both ends, 保存设置 out of reach. */}
+      <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b-2 border-nb-ink px-5 py-3.5">
           <h2 className="text-base font-semibold text-white">房间规则设置</h2>
           <button
@@ -77,7 +79,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 p-5 text-sm">
+        <form onSubmit={handleSubmit} className="min-h-0 space-y-3.5 overflow-y-auto p-5 text-sm">
           {!canEdit && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               当前手牌正在进行中，请在摊牌/本局结束后保存修改。
