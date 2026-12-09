@@ -70,6 +70,16 @@
     0 20px 50px rgba(0, 0, 0, 0.8);
 }
 
+/* The turn clock's bar (SeatBadge's CountdownBar): full to empty, on the compositor. */
+@keyframes turn-clock {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @keyframes dealPop {
   0% {
     opacity: 0;

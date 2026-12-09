@@ -13,7 +13,7 @@ import { shareableUrl } from "../site";
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
       role="dialog"
       aria-modal="true"
       aria-label={title}

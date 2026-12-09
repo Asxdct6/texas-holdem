@@ -49,7 +49,7 @@ import type {
 } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { chipUnitFor, raiseGrid } from "./betSizing";
-import { SeatBadge, type SeatMotion } from "./SeatBadge";
+import { SeatBadge, type SeatMotion, type TurnClock } from "./SeatBadge";
 import { Enter } from "./fx/Enter";
 import { Haptic } from "./Haptic";
 import { RollingNumber } from "./fx/RollingNumber";
@@ -642,13 +642,22 @@ export function PokerTableView({
     }
   }, [avail?.minBetOrRaiseTo, avail?.canBet, avail?.canRaise, state.handNumber, state.street]);
 
-  // Turn countdown tick — measured on the server's clock (synced via net:ping), so a wrong
-  // device clock no longer shifts the countdown.
+  // Turn countdown: on the server's clock (synced via net:ping), so a wrong device clock does not
+  // shift it. It ticks just past each whole second left, which is all the seconds shown need (the
+  // seat's bar moves by itself: see CountdownBar). It used to tick 5 times a second, and every
+  // tick re-rendered the whole table.
   useEffect(() => {
-    if (!state.turnDeadline) return;
-    setNowMs(serverNow());
-    const id = setInterval(() => setNowMs(serverNow()), 200);
-    return () => clearInterval(id);
+    const deadline = state.turnDeadline;
+    if (!deadline) return;
+    let id: number | undefined;
+    const tick = () => {
+      const now = serverNow();
+      setNowMs(now);
+      const left = deadline - now;
+      if (left > 0) id = window.setTimeout(tick, (left % 1000) + 5);
+    };
+    tick();
+    return () => window.clearTimeout(id);
   }, [state.turnDeadline]);
 
   // Your turn: a chime (also in the background), a buzz on phones, the tab title flashes
@@ -685,10 +694,14 @@ export function PokerTableView({
   useTurnAlert(isMyTurn);
   useWakeLock(Boolean(me));
 
-  const countdownProgress = useMemo(() => {
+  const turnClock = useMemo((): TurnClock | null => {
     if (!state.turnDeadline || state.config.actionTimeoutSec <= 0) return null;
-    const remainMs = Math.max(0, state.turnDeadline - nowMs);
-    return remainMs / (state.config.actionTimeoutSec * 1000);
+    const totalMs = state.config.actionTimeoutSec * 1000;
+    return {
+      deadline: state.turnDeadline,
+      totalMs,
+      urgent: state.turnDeadline - nowMs < totalMs * 0.25,
+    };
   }, [state.turnDeadline, state.config.actionTimeoutSec, nowMs]);
 
   const remainSec = useMemo(() => {
@@ -2239,7 +2252,7 @@ export function PokerTableView({
               type="button"
               onClick={handleStopClick}
               title="停止本场游戏并弹出结算面板"
-              className="hidden sm:nb-sm nb-press inline-flex items-center gap-1 rounded-md bg-rose-950 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900"
+              className="nb-sm nb-press hidden items-center gap-1 rounded-md bg-rose-950 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-900 sm:inline-flex"
             >
               <Square className="h-3 w-3 fill-current" />
               停止
@@ -2641,11 +2654,7 @@ export function PokerTableView({
                     slot.player ? (winAmountByPlayer.get(slot.player.playerId) ?? 0) : 0
                   }
                   bigBlind={state.currentBigBlind}
-                  countdownProgress={
-                    state.activeSeat === slot.seatIndex
-                      ? countdownProgress
-                      : null
-                  }
+                  countdown={state.activeSeat === slot.seatIndex ? turnClock : null}
                   canKick={
                     Boolean(isHost) &&
                     canModifyBetweenHands &&
@@ -2762,7 +2771,7 @@ export function PokerTableView({
 
       {confirmAction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           onClick={() => setConfirmAction(null)}
         >
           <div
