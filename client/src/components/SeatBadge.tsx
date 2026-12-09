@@ -1,10 +1,11 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { Bot, Coffee, Crown, Eye, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
 import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
 import { RollingNumber } from "./fx/RollingNumber";
 import { colorStyle } from "../theme";
+import { serverNow } from "../net";
 
 export interface SeatMotion {
   /** Cards mounting from now on may animate (false on the very first render of the table). */
@@ -32,7 +33,8 @@ interface SeatBadgeProps {
   isWinner: boolean;
   winAmount?: number;
   bigBlind?: number;
-  countdownProgress: number | null; // 0..1
+  /** The turn clock, on the seat whose turn it is. */
+  countdown: TurnClock | null;
   canKick: boolean;
   fourColor: boolean;
   compact?: boolean;
@@ -63,7 +65,7 @@ export function SeatBadge({
   isWinner,
   winAmount = 0,
   bigBlind = 10,
-  countdownProgress,
+  countdown,
   canKick,
   fourColor,
   compact = false,
@@ -81,7 +83,7 @@ export function SeatBadge({
       <div
         className={`${
           compact ? "w-20 sm:w-28 short:w-20 px-2 py-1.5" : "w-24 sm:w-34 short:w-24 px-3 py-2.5 short:py-1.5"
-        } rounded-xl border border-dashed border-emerald-300/30 bg-slate-950/45 text-center text-xs sm:text-sm short:text-xs font-medium text-slate-400 backdrop-blur-xs`}
+        } rounded-xl border border-dashed border-emerald-300/30 bg-slate-950/45 text-center text-xs sm:text-sm short:text-xs font-medium text-slate-400`}
       >
         空位 {seatIndex + 1}
       </div>
@@ -355,19 +357,39 @@ export function SeatBadge({
 
         {/* Turn countdown: a thin bar in the nameplate's bottom padding, so the nameplate (and the
             cards above it) keep their place when the turn comes and goes. */}
-        {isActive && countdownProgress !== null && (
-          <div className="absolute inset-x-2.5 bottom-[3px] h-[3px] overflow-hidden rounded-full bg-slate-700">
-            <div
-              className={`h-full transition-all duration-200 ${
-                countdownProgress < 0.25 ? "bg-rose-500" : "bg-amber-400"
-              }`}
-              style={{
-                width: `${Math.max(0, Math.min(100, countdownProgress * 100))}%`,
-              }}
-            />
-          </div>
-        )}
+        {isActive && countdown && <CountdownBar key={countdown.deadline} clock={countdown} />}
       </div>
+    </div>
+  );
+}
+
+export interface TurnClock {
+  /** When the turn runs out, on the server's clock. */
+  deadline: number;
+  /** The whole turn's length. */
+  totalMs: number;
+  /** The last quarter: the bar turns red. */
+  urgent: boolean;
+}
+
+/**
+ * The turn clock's bar. The browser runs it from where the turn is now down to empty in a single
+ * animation of its transform: nothing is re-rendered or laid out again frame by frame (its width
+ * used to be set 5 times a second and animated, a layout of the page on every frame). A new turn
+ * (deadline) mounts a new bar.
+ */
+function CountdownBar({ clock }: { clock: TurnClock }) {
+  // How much of the turn had gone by when it mounted; later renders keep the same style, so the
+  // animation runs on undisturbed.
+  const [elapsedMs] = useState(() =>
+    Math.round(Math.min(clock.totalMs, Math.max(0, clock.totalMs - (clock.deadline - serverNow())))),
+  );
+  return (
+    <div className="absolute inset-x-2.5 bottom-[3px] h-[3px] overflow-hidden rounded-full bg-slate-700">
+      <div
+        className={`h-full w-full origin-left ${clock.urgent ? "bg-rose-500" : "bg-amber-400"}`}
+        style={{ animation: `turn-clock ${clock.totalMs}ms linear -${elapsedMs}ms forwards` }}
+      />
     </div>
   );
 }

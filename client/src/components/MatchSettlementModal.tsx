@@ -95,7 +95,7 @@ export function MatchSettlementModal({
   const multiOut = outOrder.length > 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
       <div
         className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border-2 border-nb-ink bg-slate-900 ${
           celebrate ? "fx-champion-pop shadow-[6px_6px_0_var(--color-amber-400)]" : "shadow-[6px_6px_0_var(--nb-ink)]"

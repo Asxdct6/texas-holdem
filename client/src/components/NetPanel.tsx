@@ -6,6 +6,15 @@ import { useNetStatus, type NetStatus } from "../net";
  * The latency badge at the table. Tapping it opens the last minute of measurements and says where
  * a jumpy latency comes from: the line between the player and the server, or the server itself.
  */
+/**
+ * "850ms", or "4.0s" from a second up: never wider than "999ms". On phones the header has no
+ * room to spare, and "12000ms" ran over the buttons next to it.
+ */
+function formatRtt(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  return ms < 9950 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
+}
+
 export function NetBadge({ rttMs }: { rttMs: number }) {
   const [open, setOpen] = useState(false);
   const net = useNetStatus();
@@ -21,7 +30,7 @@ export function NetBadge({ rttMs }: { rttMs: number }) {
         }`}
       >
         <Wifi className="h-3.5 w-3.5" />
-        {rttMs}ms
+        {formatRtt(rttMs)}
       </button>
       {open && (
         <>
