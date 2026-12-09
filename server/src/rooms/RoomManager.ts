@@ -1099,6 +1099,7 @@ export class RoomManager {
             totalPot: table.totalPot,
             bigBlind: table.currentBigBlind,
             chips: bot.chips,
+            raisesThisStreet: table.streetRaiseVersion - 1,
           });
           table.act(bot.playerId, decision.type, decision.amount);
           this.syncTimersAfterStateChange(ctx);
