@@ -31,7 +31,7 @@ const PROVIDER_SPECS: Record<LlmProvider, ProviderSpec> = {
     envKeys: ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
     envModels: ["ANTHROPIC_MODEL", "CLAUDE_MODEL"],
     envBaseUrls: ["ANTHROPIC_BASE_URL", "CLAUDE_BASE_URL"],
-    defaultModel: "claude-sonnet-4-20250514",
+    defaultModel: "claude-haiku-5-5",
     defaultBaseUrl: "https://api.anthropic.com",
   },
   openai: {
@@ -41,7 +41,7 @@ const PROVIDER_SPECS: Record<LlmProvider, ProviderSpec> = {
     envKeys: ["OPENAI_API_KEY"],
     envModels: ["OPENAI_MODEL"],
     envBaseUrls: ["OPENAI_BASE_URL"],
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "gpt-6-luna",
     defaultBaseUrl: "https://api.openai.com/v1",
   },
   deepseek: {
@@ -51,7 +51,7 @@ const PROVIDER_SPECS: Record<LlmProvider, ProviderSpec> = {
     envKeys: ["DEEPSEEK_API_KEY"],
     envModels: ["DEEPSEEK_MODEL"],
     envBaseUrls: ["DEEPSEEK_BASE_URL"],
-    defaultModel: "deepseek-chat",
+    defaultModel: "deepseek-flash",
     defaultBaseUrl: "https://api.deepseek.com",
   },
 };
@@ -384,7 +384,7 @@ async function callClaudeApi(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 300,
+      max_tokens: 1024,
       temperature: 0.4,
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: prompt }],
@@ -415,17 +415,18 @@ async function callOpenAiCompatibleApi(
   const url = openAiChatUrl(provider, baseUrl);
   const isReasoning = /(?:^|\/)(?:o1|o3|o4|deepseek-reasoner)/i.test(model);
 
-  const send = async (useJsonFormat: boolean) => {
+  const send = async (useExtras: boolean) => {
     const body: Record<string, unknown> = {
       model,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: prompt },
       ],
-      max_tokens: isReasoning ? 800 : 300,
+      max_tokens: 2048,
     };
     if (!isReasoning) body.temperature = 0.4;
-    if (useJsonFormat && !isReasoning) body.response_format = { type: "json_object" };
+    if (useExtras && !isReasoning) body.response_format = { type: "json_object" };
+    if (useExtras && provider === "deepseek") body.reasoning_effort = "low";
 
     return fetch(url, {
       method: "POST",
