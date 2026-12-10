@@ -5,7 +5,10 @@ export type BotPersonality =
   | "big_bet" // 汰渍：下注偏大
   | "bluffer" // 村叔：倾向诈唬
   | "allin" // 猫入：好牌爱 All-in
-  | "balanced" // 牢字、梅叔、绷绷、牢咔：平衡打法
+  | "tight_aggro" // 牢字：紧凶稳健（起手严、进池凶、极少诈唬）
+  | "balanced" // 梅叔（及默认）：标准平衡打法
+  | "trapper" // 绷绷：埋伏控池（爱慢打诱敌、抓鸡、不爱造大池）
+  | "loose_aggro" // 牢咔：松凶压迫（范围较宽、持续施压）
   | "rookie"; // 泊位：表现新手
 
 interface PersonalityProfile {
@@ -65,13 +68,26 @@ const PROFILES: Record<BotPersonality, PersonalityProfile> = {
     bluffRaiseChance: 0.15,
     raiseThreshold: 0.62,
     valueRaiseChance: 0.65,
-    allInChance: 0.35,
+    allInChance: 0.3,
     betFrac: [0.6, 0.9],
     callLooseness: 0.22,
     passiveStrongCallChance: 0,
     preflopPlay: 0.5,
   },
-  // 牢字、梅叔、绷绷（及牢咔）：标准平衡打法
+  // 牢字：紧凶稳健（TAG）— 翻牌前选牌最严，进池后价值下注与加注果断，极少纯诈唬
+  tight_aggro: {
+    betThreshold: 0.53,
+    bluffBetChance: 0.04,
+    bluffRaiseChance: 0.03,
+    raiseThreshold: 0.72,
+    valueRaiseChance: 0.7,
+    allInChance: 0.015,
+    betFrac: [0.52, 0.8],
+    callLooseness: -0.02,
+    passiveStrongCallChance: 0.02,
+    preflopPlay: 0.62,
+  },
+  // 梅叔（及默认）：标准平衡打法 — 攻守均衡、中等尺度
   balanced: {
     betThreshold: 0.58,
     bluffBetChance: 0.1,
@@ -79,10 +95,36 @@ const PROFILES: Record<BotPersonality, PersonalityProfile> = {
     raiseThreshold: 0.75,
     valueRaiseChance: 0.58,
     allInChance: 0.02,
-    betFrac: [0.45, 0.75],
+    betFrac: [0.45, 0.72],
     callLooseness: 0.02,
     passiveStrongCallChance: 0.05,
     preflopPlay: 0.56,
+  },
+  // 绷绷：埋伏控池型 — 强牌常慢打过牌/平跟诱敌，主动下注偏小，喜欢跟注抓偷鸡
+  trapper: {
+    betThreshold: 0.64,
+    bluffBetChance: 0.05,
+    bluffRaiseChance: 0.04,
+    raiseThreshold: 0.84,
+    valueRaiseChance: 0.34,
+    allInChance: 0.01,
+    betFrac: [0.3, 0.5],
+    callLooseness: 0.08,
+    passiveStrongCallChance: 0.36,
+    preflopPlay: 0.56,
+  },
+  // 牢咔：松凶压迫型（LAG）— 起手范围较宽、主动抢池与加注频繁，但遇强阻力能收手
+  loose_aggro: {
+    betThreshold: 0.49,
+    bluffBetChance: 0.22,
+    bluffRaiseChance: 0.12,
+    raiseThreshold: 0.68,
+    valueRaiseChance: 0.65,
+    allInChance: 0.025,
+    betFrac: [0.55, 0.82],
+    callLooseness: 0.04,
+    passiveStrongCallChance: 0.02,
+    preflopPlay: 0.5,
   },
   // 泊位：新手风格（爱跟注看牌、很少加注、下注偏小、偶尔无脑跟或被动过牌）
   rookie: {
@@ -104,10 +146,10 @@ const NAME_TO_PERSONALITY: Array<[string, BotPersonality]> = [
   ["村叔", "bluffer"],
   ["猫入", "allin"],
   ["泊位", "rookie"],
-  ["牢字", "balanced"],
+  ["牢字", "tight_aggro"],
   ["梅叔", "balanced"],
-  ["绷绷", "balanced"],
-  ["牢咔", "balanced"],
+  ["绷绷", "trapper"],
+  ["牢咔", "loose_aggro"],
 ];
 
 export function getBotPersonality(nickname?: string): BotPersonality {
@@ -171,27 +213,72 @@ function boardCategory(board: Card[]): number {
 function postflopStrength(holeCards: Card[], communityCards: Card[]): number {
   const { category } = evaluateSevenCards(holeCards, communityCards);
   // The board's own pair or straight is everyone's: holding nothing more is holding nothing.
-  if (category === boardCategory(communityCards)) return 0.22;
-  // category: 0=StraightFlush .. 8=HighCard
-  switch (category) {
-    case 0:
-    case 1:
-      return 0.99;
-    case 2:
-      return 0.94; // Full House
-    case 3:
-      return 0.88; // Flush
-    case 4:
-      return 0.82; // Straight
-    case 5:
-      return 0.74; // Three of a Kind
-    case 6:
-      return 0.62; // Two Pair
-    case 7:
-      return 0.44; // One Pair
-    default:
-      return 0.22; // High Card
+  let base: number;
+  if (category === boardCategory(communityCards)) {
+    base = 0.22;
+  } else {
+    // category: 0=StraightFlush .. 8=HighCard
+    switch (category) {
+      case 0:
+      case 1:
+        base = 0.99;
+        break;
+      case 2:
+        base = 0.94; // Full House
+        break;
+      case 3:
+        base = 0.88; // Flush
+        break;
+      case 4:
+        base = 0.82; // Straight
+        break;
+      case 5:
+        base = 0.74; // Three of a Kind
+        break;
+      case 6:
+        base = 0.62; // Two Pair
+        break;
+      case 7: {
+        // Distinguish overpair / top pair / middle pair / bottom pair
+        const boardRanks = communityCards.map((c) => RANK_VAL[c[0]] ?? 2);
+        const maxBoard = Math.max(...boardRanks);
+        const r1 = RANK_VAL[holeCards[0]?.[0]] ?? 2;
+        const r2 = RANK_VAL[holeCards[1]?.[0]] ?? 2;
+        if (r1 === r2 && r1 > maxBoard) {
+          base = r1 >= 12 ? 0.6 : 0.57;
+        } else {
+          const pairedRank = Math.max(
+            boardRanks.includes(r1) ? r1 : 0,
+            boardRanks.includes(r2) ? r2 : 0,
+          );
+          if (pairedRank === maxBoard) {
+            const kicker = pairedRank === r1 ? r2 : r1;
+            base = kicker >= 11 ? 0.56 : 0.52;
+          } else {
+            const sorted = [...boardRanks].sort((a, b) => a - b);
+            const midBoard = sorted[Math.floor(sorted.length / 2)] ?? maxBoard;
+            base = pairedRank >= midBoard ? 0.45 : 0.38;
+          }
+        }
+        break;
+      }
+      default:
+        base = 0.22; // High Card
+        break;
+    }
   }
+
+  // Add a flush-draw bonus on flop/turn when holding at least one card of a 4-flush
+  if (communityCards.length < 5 && category >= 7) {
+    const suitCounts = new Map<string, number>();
+    for (const c of communityCards) suitCounts.set(c[1], (suitCounts.get(c[1]) ?? 0) + 1);
+    for (const c of holeCards) suitCounts.set(c[1], (suitCounts.get(c[1]) ?? 0) + 1);
+    if (holeCards.some((c) => (suitCounts.get(c[1]) ?? 0) >= 4)) {
+      base += communityCards.length === 3 ? 0.14 : 0.08;
+    }
+  }
+
+  return Math.min(0.99, base);
 }
 
 /** Only hands at least this strong are ever shoved: an All-in is never a bluff. */
@@ -250,8 +337,15 @@ export function decideBotAction(params: {
     // call or fold: otherwise two bots re-raise each other up to All-in.
     const raiseBar = profile.raiseThreshold + 0.1 * Math.max(0, raises - 1);
     const mayRaise = avail.canRaise && raises < 4;
+    const slowPlayTrap =
+      profile.passiveStrongCallChance > 0 &&
+      avail.callAmount <= chips * 0.25 &&
+      Math.random() < profile.passiveStrongCallChance;
     const canValueRaise =
-      mayRaise && strength >= raiseBar && Math.random() < profile.valueRaiseChance;
+      mayRaise &&
+      !slowPlayTrap &&
+      strength >= raiseBar &&
+      Math.random() < profile.valueRaiseChance;
     // A bluff raise is a steal (the first raise before the flop) or a raise of a single bet after
     // it, never a re-raise.
     const canBluffRaise =

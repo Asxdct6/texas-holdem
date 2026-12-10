@@ -32,10 +32,10 @@ describe("BotPlayer personalities", () => {
     expect(getBotPersonality("BOT-村叔")).toBe("bluffer");
     expect(getBotPersonality("BOT-猫入")).toBe("allin");
     expect(getBotPersonality("BOT-泊位")).toBe("rookie");
-    expect(getBotPersonality("BOT-牢字")).toBe("balanced");
+    expect(getBotPersonality("BOT-牢字")).toBe("tight_aggro");
     expect(getBotPersonality("BOT-梅叔")).toBe("balanced");
-    expect(getBotPersonality("BOT-绷绷")).toBe("balanced");
-    expect(getBotPersonality("BOT-牢咔")).toBe("balanced");
+    expect(getBotPersonality("BOT-绷绷")).toBe("trapper");
+    expect(getBotPersonality("BOT-牢咔")).toBe("loose_aggro");
   });
 
   it("exhibits distinct tendencies across big_bet, bluffer, allin, balanced, and rookie", () => {
@@ -199,5 +199,75 @@ describe("BotPlayer personalities", () => {
       if (d.type !== "fold") calls++;
     }
     expect(calls).toBe(0);
+  });
+
+  it("differentiates the four balanced-tier bots (牢字, 梅叔, 绷绷, 牢咔)", () => {
+    const N = 300;
+    const borderlineHole: Card[] = ["Kh", "9d"];
+    const strongHole: Card[] = ["As", "Ad"];
+    const board: Card[] = ["Ah", "Ks", "9d"];
+
+    let tightFolds = 0;
+    let lagFolds = 0;
+    let trapperChecks = 0;
+    let tightChecks = 0;
+    for (let i = 0; i < N; i++) {
+      if (
+        decideBotAction({
+          nickname: "BOT-牢字",
+          holeCards: borderlineHole,
+          communityCards: [],
+          avail: { ...CALL_OR_RAISE_AVAIL, callAmount: 10, canRaise: false },
+          totalPot: 25,
+          bigBlind: 10,
+          chips: 1000,
+          raisesThisStreet: 0,
+        }).type === "fold"
+      ) {
+        tightFolds++;
+      }
+      if (
+        decideBotAction({
+          nickname: "BOT-牢咔",
+          holeCards: borderlineHole,
+          communityCards: [],
+          avail: { ...CALL_OR_RAISE_AVAIL, callAmount: 10, canRaise: false },
+          totalPot: 25,
+          bigBlind: 10,
+          chips: 1000,
+          raisesThisStreet: 0,
+        }).type === "fold"
+      ) {
+        lagFolds++;
+      }
+      if (
+        decideBotAction({
+          nickname: "BOT-绷绷",
+          holeCards: strongHole,
+          communityCards: board,
+          avail: CHECK_OR_BET_AVAIL,
+          totalPot: 100,
+          bigBlind: 10,
+          chips: 1000,
+        }).type === "check"
+      ) {
+        trapperChecks++;
+      }
+      if (
+        decideBotAction({
+          nickname: "BOT-牢字",
+          holeCards: strongHole,
+          communityCards: board,
+          avail: CHECK_OR_BET_AVAIL,
+          totalPot: 100,
+          bigBlind: 10,
+          chips: 1000,
+        }).type === "check"
+      ) {
+        tightChecks++;
+      }
+    }
+    expect(tightFolds).toBeGreaterThan(lagFolds * 3);
+    expect(trapperChecks).toBeGreaterThan(tightChecks * 3);
   });
 });
