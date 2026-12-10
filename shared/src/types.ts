@@ -35,6 +35,39 @@ export type PlayerStatus =
 
 export type ActionType = "fold" | "check" | "call" | "bet" | "raise";
 
+export type LlmProvider = "claude" | "openai" | "deepseek";
+
+export interface LlmProviderStatus {
+  provider: LlmProvider;
+  label: string;
+  defaultModel: string;
+  defaultBaseUrl: string;
+  configured: boolean;
+  hasEnvKey: boolean;
+  hasOverrideKey: boolean;
+  activeModel: string;
+  activeBaseUrl: string;
+}
+
+export interface LlmConfigInput {
+  provider: LlmProvider;
+  /** Omit or undefined to keep existing key; empty string "" clears runtime override key. */
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+}
+
+export interface AddLlmAgentsPayload {
+  providers: LlmProvider[];
+  configs?: LlmConfigInput[];
+}
+
+export interface LlmStatusAck {
+  ok: boolean;
+  error?: string;
+  providers?: LlmProviderStatus[];
+}
+
 export interface RoomConfig {
   maxPlayers: number; // 2..9
   startingChips: number;
@@ -186,6 +219,8 @@ export interface PublicPlayerView {
   connected: boolean;
   isHost: boolean;
   isBot?: boolean;
+  /** Set when this automated seat is driven by an external LLM API instead of BotPlayer. */
+  llmProvider?: LlmProvider;
   hasCards: boolean;
   holeCards?: Card[]; // strictly filtered: only self, or showdown revealed players
   lastAction?: string;
@@ -370,6 +405,7 @@ export interface ReplayPlayerSnapshot {
   status: PlayerStatus;
   isHost: boolean;
   isBot?: boolean;
+  llmProvider?: LlmProvider;
   holeCards?: Card[];
   lastAction?: string;
   handName?: string;

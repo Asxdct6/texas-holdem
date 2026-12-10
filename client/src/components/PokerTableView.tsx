@@ -30,6 +30,7 @@ import {
   ScrollText,
   Settings,
   Smile,
+  Sparkles,
   Square,
   Trash2,
   Trophy,
@@ -38,11 +39,14 @@ import {
 } from "lucide-react";
 import type {
   ActionType,
+  AddLlmAgentsPayload,
   BasicAck,
   EmoteId,
   EmotePayload,
   HandDemo,
   HandDemoSummary,
+  LlmConfigInput,
+  LlmProviderStatus,
   PreAction,
   RoomConfig,
   RoomLedgerView,
@@ -62,6 +66,7 @@ import {
 } from "./fx/TableFx";
 import { FX, computeTransition, dealOrder } from "./fx/timeline";
 import { LedgerModal } from "./LedgerModal";
+import { LlmAgentsModal } from "./LlmAgentsModal";
 import { MatchSettlementModal } from "./MatchSettlementModal";
 import { NetBadge } from "./NetPanel";
 import { ReplayModal } from "./ReplayModal";
@@ -119,6 +124,9 @@ interface PokerTableViewProps {
   onFetchLedger: () => Promise<RoomLedgerView | null>;
   onFetchDemos: () => Promise<HandDemoSummary[]>;
   onFetchDemo: (id: string) => Promise<HandDemo | null>;
+  onFetchLlmStatus: () => Promise<LlmProviderStatus[] | null>;
+  onSaveLlmConfig: (configs: LlmConfigInput[]) => Promise<LlmProviderStatus[] | null>;
+  onAddLlmAgents: (payload: AddLlmAgentsPayload) => Promise<boolean>;
   onEmote: (payload: EmotePayload) => Promise<BasicAck | null>;
   /** The season leaderboard (accounts on). */
   onOpenSeason?: () => void;
@@ -455,6 +463,9 @@ export function PokerTableView({
   onFetchLedger,
   onFetchDemos,
   onFetchDemo,
+  onFetchLlmStatus,
+  onSaveLlmConfig,
+  onAddLlmAgents,
   onEmote,
   onOpenSeason,
 }: PokerTableViewProps) {
@@ -502,6 +513,7 @@ export function PokerTableView({
   const [copied, setCopied] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showLlmModal, setShowLlmModal] = useState(false);
   const [showLedger, setShowLedger] = useState(false);
   const [ledgerData, setLedgerData] = useState<RoomLedgerView | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
@@ -2161,8 +2173,16 @@ export function PokerTableView({
                       run: () => onAddBots(emptySeatCount),
                     }
                   : null,
+                isHost
+                  ? {
+                      key: "llm",
+                      icon: Sparkles,
+                      label: "添加 API 玩家（大模型）",
+                      run: () => setShowLlmModal(true),
+                    }
+                  : null,
                 isHost && hasBots && canModifyBetweenHands
-                  ? { key: "clear", icon: Trash2, label: "清空 Bot", run: onRemoveBots }
+                  ? { key: "clear", icon: Trash2, label: "清空所有 Bot / AI", run: onRemoveBots }
                   : null,
                 isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult
                   ? { key: "stop", icon: Square, label: "停止游戏（弹出结算）", run: handleStopClick, danger: true }
@@ -2616,6 +2636,16 @@ export function PokerTableView({
             setShowSettings(false);
           }}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showLlmModal && isHost && (
+        <LlmAgentsModal
+          emptySeatCount={emptySeatCount}
+          onFetchStatus={onFetchLlmStatus}
+          onSaveConfig={onSaveLlmConfig}
+          onAddAgents={onAddLlmAgents}
+          onClose={() => setShowLlmModal(false)}
         />
       )}
 

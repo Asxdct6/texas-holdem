@@ -1,7 +1,7 @@
 import http from "node:http";
 import type net from "node:net";
 import path from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import compression from "compression";
 import express from "express";
@@ -37,6 +37,46 @@ import { RoomStore } from "./storage/rooms.js";
 import { SeasonStore } from "./storage/seasons.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/** Loads `.env` from cwd, server/, or repo root without overriding explicit env vars. */
+function loadLocalEnvFiles(): void {
+  if (process.env.VITEST) return;
+  const candidates = [
+    path.resolve(process.cwd(), ".env"),
+    path.resolve(__dirname, "../../.env"),
+    path.resolve(__dirname, "../../../.env"),
+  ];
+  const seen = new Set<string>();
+  for (const file of candidates) {
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    try {
+      const content = readFileSync(file, "utf8");
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const stripped = line.startsWith("export ") ? line.slice(7).trim() : line;
+        const eq = stripped.indexOf("=");
+        if (eq <= 0) continue;
+        const key = stripped.slice(0, eq).trim();
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || process.env[key] !== undefined) continue;
+        let val = stripped.slice(eq + 1).trim();
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1);
+        }
+        process.env[key] = val;
+      }
+    } catch {
+      // Ignore unreadable optional .env
+    }
+  }
+}
+
+loadLocalEnvFiles();
+
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
 
@@ -130,6 +170,9 @@ export async function createAppServer(
     botDelayMs: options?.botDelayMs,
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
+    nextHandDelayMs: options?.nextHandDelayMs,
+    llmDecider: options?.llmDecider,
+    llmTimeoutMs: options?.llmTimeoutMs,
     store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
     demos,
     guestName: auth ? (raw) => auth.guestName(raw) : undefined,

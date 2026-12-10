@@ -4,6 +4,7 @@ import type {
   AvailableActions,
   Card,
   HandDemo,
+  LlmProvider,
   MatchHighlight,
   MatchSettlement,
   PlayerColor,
@@ -41,6 +42,7 @@ export interface InternalPlayer {
   connected: boolean;
   isHost: boolean;
   isBot: boolean;
+  llmProvider?: LlmProvider;
   holeCards: Card[];
   lastAction?: string;
   handName?: string;
@@ -318,6 +320,7 @@ export class PokerTable {
     preferredSeat?: number,
     isHost = false,
     isBot = false,
+    llmProvider?: LlmProvider,
   ): InternalPlayer {
     if (this.getPlayer(playerId)) {
       throw new Error("玩家已在房间中");
@@ -352,6 +355,7 @@ export class PokerTable {
       connected: true,
       isHost,
       isBot,
+      ...(llmProvider ? { llmProvider } : {}),
       holeCards: [],
       lastActedRaiseVersion: 0,
       totalBuyIn: this.config.startingChips,
@@ -1805,6 +1809,7 @@ export class PokerTable {
         status: p.status,
         isHost: p.isHost,
         isBot: p.isBot,
+        ...(p.llmProvider ? { llmProvider: p.llmProvider } : {}),
         holeCards: p.holeCards.length > 0 ? [...p.holeCards] : undefined,
         lastAction: p.lastAction,
         handName: p.handName,
@@ -2054,6 +2059,7 @@ export class PokerTable {
         connected: p.connected,
         isHost: p.isHost,
         isBot: p.isBot,
+        ...(p.llmProvider ? { llmProvider: p.llmProvider } : {}),
         hasCards: p.holeCards.length > 0 && p.status !== "folded",
         holeCards: canSeeCards && p.holeCards.length > 0 ? [...p.holeCards] : undefined,
         lastAction: p.lastAction,

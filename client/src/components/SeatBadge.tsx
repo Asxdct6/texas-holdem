@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { Bot, Coffee, Crown, Eye, LogOut, Trophy, WifiOff, UserX } from "lucide-react";
+import { Bot, Coffee, Crown, Eye, LogOut, Sparkles, Trophy, WifiOff, UserX } from "lucide-react";
 import type { PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
@@ -247,8 +247,23 @@ export function SeatBadge({
             {player.isHost && (
               <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             )}
-            {player.isBot && (
-              <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+            {player.llmProvider ? (
+              <span
+                title={`${player.nickname}（大模型 API 玩家）`}
+                className="shrink-0"
+              >
+                <Sparkles
+                  className={`h-3.5 w-3.5 ${
+                    player.llmProvider === "claude"
+                      ? "text-orange-400"
+                      : player.llmProvider === "openai"
+                        ? "text-emerald-400"
+                        : "text-sky-400"
+                  }`}
+                />
+              </span>
+            ) : (
+              player.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
             )}
             <span className="truncate text-xs sm:text-sm short:text-xs font-bold text-white">
               {player.nickname}
@@ -336,6 +351,10 @@ export function SeatBadge({
           ) : pendingLabel ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium italic text-amber-200/80 animate-pulse">
               {pendingLabel}…
+            </span>
+          ) : isActive && player.llmProvider ? (
+            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium italic text-amber-200/90 animate-pulse">
+              API 思考中…
             </span>
           ) : player.leaving ? (
             <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-slate-400">

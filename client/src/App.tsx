@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ActionType,
+  AddLlmAgentsPayload,
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
@@ -9,6 +10,9 @@ import type {
   HandDemoSummary,
   JoinRoomPayload,
   LeavePayload,
+  LlmConfigInput,
+  LlmProviderStatus,
+  LlmStatusAck,
   PreAction,
   ResumedEvent,
   RoomConfig,
@@ -565,6 +569,47 @@ function GameApp({
         );
     });
 
+  const emitLlmRequest = (
+    event: string,
+    payload: unknown,
+    timeoutMsg: string,
+  ): Promise<LlmStatusAck | null> =>
+    new Promise((resolve) => {
+      socket
+        .timeout(REQUEST_TIMEOUT_MS)
+        .emit(event, payload, (err: unknown, res: LlmStatusAck) => {
+          if (err) {
+            showToast(timeoutMsg);
+            resolve(null);
+            return;
+          }
+          if (!res?.ok) {
+            if (res?.error) showToast(res.error);
+            resolve(null);
+            return;
+          }
+          resolve(res);
+        });
+    });
+
+  const handleFetchLlmStatus = async (): Promise<LlmProviderStatus[] | null> => {
+    const res = await emitLlmRequest("room:get_llm_status", {}, "读取 API 玩家状态超时");
+    return res?.providers ?? null;
+  };
+
+  const handleSaveLlmConfig = async (
+    configs: LlmConfigInput[],
+  ): Promise<LlmProviderStatus[] | null> => {
+    const res = await emitLlmRequest("room:set_llm_config", { configs }, "保存 API 配置超时");
+    if (res?.ok) showToast("API 配置已保存");
+    return res?.providers ?? null;
+  };
+
+  const handleAddLlmAgents = async (payload: AddLlmAgentsPayload): Promise<boolean> => {
+    const res = await emitLlmRequest("room:add_llm_agents", payload, "添加 API 玩家超时");
+    return Boolean(res?.ok);
+  };
+
   return (
     <div className="relative h-full">
       {toast && (
@@ -609,6 +654,9 @@ function GameApp({
           onFetchLedger={handleFetchLedger}
           onFetchDemos={handleFetchDemos}
           onFetchDemo={handleFetchDemo}
+          onFetchLlmStatus={handleFetchLlmStatus}
+          onSaveLlmConfig={handleSaveLlmConfig}
+          onAddLlmAgents={handleAddLlmAgents}
           onEmote={(payload: EmotePayload) => emitChecked("room:emote", payload)}
           onOpenSeason={account ? () => setAccountModal("season") : undefined}
         />

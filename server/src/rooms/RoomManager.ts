@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import type {
+  AddLlmAgentsPayload,
   AuthSessionAck,
   BasicAck,
   CreateRoomPayload,
@@ -10,6 +11,9 @@ import type {
   HandDemoSummary,
   JoinRoomPayload,
   LeavePayload,
+  LlmConfigInput,
+  LlmProvider,
+  LlmStatusAck,
   PlayerActionPayload,
   PreActionPayload,
   RebuyPayload,
@@ -33,6 +37,15 @@ import type { RoomLedgerStore } from "../storage/ledger.js";
 import type { RoomSnapshot, RoomStore } from "../storage/rooms.js";
 import type { SeasonStore } from "../storage/seasons.js";
 import { decideBotAction } from "./BotPlayer.js";
+import {
+  decideLlmAction,
+  isLlmProvider,
+  LlmConfigStore,
+  llmDefaultNickname,
+  llmProviderLabel,
+  type LlmDecisionContext,
+  type LlmDecisionResult,
+} from "./LlmAgent.js";
 
 const BOT_NAMES = [
   "BOT-汰渍",
@@ -55,6 +68,8 @@ interface RoomContext {
   turnTimer?: NodeJS.Timeout;
   /** Bot decision or server-side pre-action execution for the active seat. */
   autoActTimer?: NodeJS.Timeout;
+  /** In-flight external LLM API call for the active LLM seat. */
+  llmAbort?: AbortController;
   runoutTimer?: NodeJS.Timeout;
   nextHandTimer?: NodeJS.Timeout;
   /** Timestamp when nextHandTimer is expected to fire, so card reveals can extend short timers. */
@@ -116,6 +131,14 @@ export interface RoomManagerOptions {
   guestName?: (raw: unknown) => string;
   /** The season leaderboard: hands and settled matches of personal accounts are counted in it. */
   seasons?: SeasonStore;
+  /** Optional custom LLM decider (for tests); defaults to calling external Claude/OpenAI/DeepSeek APIs. */
+  llmDecider?: (
+    ctx: LlmDecisionContext,
+    configStore: LlmConfigStore,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) => Promise<LlmDecisionResult>;
+  /** Override timeout (ms) for external LLM API calls. */
+  llmTimeoutMs?: number;
 }
 
 export const DEFAULT_ROOM_CODE = "MAIN";
@@ -152,6 +175,12 @@ export class RoomManager {
   private readonly nextHandDelayMs: number;
   private saveTimer?: NodeJS.Timeout;
   private stopped = false;
+  private readonly llmConfig = new LlmConfigStore();
+  private readonly llmDecider: (
+    ctx: LlmDecisionContext,
+    configStore: LlmConfigStore,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) => Promise<LlmDecisionResult>;
 
   constructor(
     private readonly io: Server,
@@ -161,6 +190,7 @@ export class RoomManager {
     this.turnGraceMs = options.turnGraceMs ?? DEFAULT_TURN_GRACE_MS;
     this.preActionDelayMs = options.preActionDelayMs ?? DEFAULT_PRE_ACTION_DELAY_MS;
     this.nextHandDelayMs = options.nextHandDelayMs ?? AUTO_NEXT_HAND_MS;
+    this.llmDecider = options.llmDecider ?? decideLlmAction;
     this.cleanupInterval = setInterval(
       () => this.safely("pruneIdleRooms", () => this.pruneIdleRooms()),
       5 * 60 * 1000,
@@ -702,6 +732,85 @@ export class RoomManager {
       return { ok: true };
     });
 
+    this.handle<unknown>(socket, "room:get_llm_status", (): LlmStatusAck => {
+      this.requireSocketContext(socket);
+      return { ok: true, providers: this.llmConfig.getStatus() };
+    });
+
+    this.handle<{ configs?: LlmConfigInput[] }>(
+      socket,
+      "room:set_llm_config",
+      (payload): LlmStatusAck => {
+        const { player } = this.requireSocketContext(socket);
+        if (!player.isHost) {
+          throw new Error("只有房主可以配置 API 玩家");
+        }
+        if (Array.isArray(payload?.configs)) {
+          this.llmConfig.update(payload.configs);
+        }
+        return { ok: true, providers: this.llmConfig.getStatus() };
+      },
+    );
+
+    this.handle<AddLlmAgentsPayload>(socket, "room:add_llm_agents", (payload): LlmStatusAck => {
+      const { ctx, player } = this.requireSocketContext(socket);
+      if (!player.isHost) {
+        throw new Error("只有房主可以添加 API 玩家");
+      }
+      if (Array.isArray(payload?.configs) && payload.configs.length > 0) {
+        this.llmConfig.update(payload.configs);
+      }
+
+      const providers = (Array.isArray(payload?.providers) ? payload.providers : []).filter(
+        (p): p is LlmProvider => isLlmProvider(p),
+      );
+      if (providers.length === 0) {
+        throw new Error("请至少选择一个 API 玩家（Claude / OpenAI / DeepSeek）");
+      }
+
+      for (const p of providers) {
+        if (!this.llmConfig.resolve(p).apiKey) {
+          throw new Error(`请先配置 ${llmProviderLabel(p)} 的 API Key`);
+        }
+      }
+
+      const existingNames = new Set(ctx.table.getOrderedPlayers().map((p) => p.nickname));
+      let added = 0;
+
+      for (const provider of providers) {
+        const seat = ctx.table.findFirstEmptySeat();
+        if (seat === null) break;
+
+        const baseName = llmDefaultNickname(provider);
+        let nickname = baseName;
+        let suffix = 2;
+        while (existingNames.has(nickname)) {
+          nickname = `${baseName}-${suffix}`;
+          suffix += 1;
+        }
+        existingNames.add(nickname);
+
+        const botId = `llm-${provider}-${randomUUID()}`;
+        const bot = ctx.table.addPlayer(botId, nickname, seat, false, true, provider);
+        this.ledger.recordBuyIn(
+          ctx.table.roomCode,
+          botId,
+          nickname,
+          bot.chips,
+          "buyin",
+          bot.chips,
+        );
+        added += 1;
+      }
+
+      if (added === 0) {
+        throw new Error("当前没有空座位可添加 API 玩家");
+      }
+      ctx.lastActivityAt = Date.now();
+      this.broadcastRoom(ctx);
+      return { ok: true, providers: this.llmConfig.getStatus() };
+    });
+
     // Quick emotes: passed straight on to the room, never part of the table state.
     this.handle<EmotePayload>(socket, "room:emote", (payload): BasicAck => {
       const { ctx, player } = this.requireSocketContext(socket);
@@ -1028,7 +1137,7 @@ export class RoomManager {
     const key =
       table.street === "showdown" || table.street === "waiting"
         ? `${table.handNumber}:${table.turnSeq}:${table.street}:${table.phase}:${settlePausedBusted ? pendingSettlement : "hold"}`
-        : `${table.handNumber}:${table.turnSeq}:${table.street}:${activePlayerPreview?.away ? "away" : "human"}`;
+        : `${table.handNumber}:${table.turnSeq}:${table.street}:${activePlayerPreview?.away ? "away" : activePlayerPreview?.llmProvider ? "llm" : "human"}`;
     if (ctx.timerKey === key) return;
 
     this.clearRoomTimers(ctx);
@@ -1089,8 +1198,20 @@ export class RoomManager {
       return;
     }
 
-    // Bot automated turn
+    // Automated seat turn: LLM API players run their own external API pipeline, completely separate from BotPlayer.
     if (activePlayer.isBot) {
+      if (activePlayer.llmProvider) {
+        const provider = activePlayer.llmProvider;
+        const delayMs = this.options.botDelayMs ?? 300;
+        const abort = new AbortController();
+        ctx.llmAbort = abort;
+        table.turnDeadline = null;
+        ctx.autoActTimer = setTimeout(() => {
+          void this.runLlmTurn(ctx, activePlayer.seatIndex, activePlayer.playerId, provider, expectedSeq, abort);
+        }, delayMs);
+        return;
+      }
+
       const delayMs = this.options.botDelayMs ?? 500 + Math.floor(Math.random() * 350);
       table.turnDeadline = null;
       ctx.autoActTimer = setTimeout(() => {
@@ -1221,7 +1342,82 @@ export class RoomManager {
     }, delayMs);
   }
 
+  private async runLlmTurn(
+    ctx: RoomContext,
+    seatIndex: number,
+    playerId: string,
+    provider: LlmProvider,
+    expectedSeq: number,
+    abort: AbortController,
+  ): Promise<void> {
+    const { table } = ctx;
+    if (this.stopped || abort.signal.aborted || table.turnSeq !== expectedSeq) return;
+    const bot = table.playersBySeat.get(seatIndex);
+    if (!bot || bot.playerId !== playerId || bot.llmProvider !== provider) return;
+    const avail = table.getAvailableActions(bot.playerId);
+    if (!avail) return;
+
+    const view = table.toPlayerView(bot.playerId);
+    const llmCtx: LlmDecisionContext = {
+      provider,
+      nickname: bot.nickname,
+      seatIndex: bot.seatIndex,
+      holeCards: [...bot.holeCards],
+      communityCards: [...table.communityCards],
+      street: table.street,
+      handNumber: table.handNumber,
+      smallBlind: table.currentSmallBlind,
+      bigBlind: table.currentBigBlind,
+      totalPot: table.totalPot,
+      currentHighestBet: table.currentHighestBet,
+      dealerSeat: table.dealerSeat,
+      sbSeat: table.sbSeat,
+      bbSeat: table.bbSeat,
+      players: view.players,
+      recentLogs: view.logs,
+      avail,
+      chips: bot.chips,
+    };
+
+    try {
+      const decision = await this.llmDecider(llmCtx, this.llmConfig, {
+        timeoutMs: this.options.llmTimeoutMs,
+        signal: abort.signal,
+      });
+      if (this.stopped || abort.signal.aborted || table.turnSeq !== expectedSeq) return;
+      const latest = table.playersBySeat.get(seatIndex);
+      if (!latest || latest.playerId !== playerId) return;
+
+      table.act(latest.playerId, decision.type, decision.amount);
+      if (ctx.llmAbort === abort) ctx.llmAbort = undefined;
+      this.syncTimersAfterStateChange(ctx);
+      this.broadcastRoom(ctx);
+    } catch (err) {
+      if (this.stopped || abort.signal.aborted || table.turnSeq !== expectedSeq) return;
+      const latest = table.playersBySeat.get(seatIndex);
+      if (!latest || latest.playerId !== playerId) return;
+      const latestAvail = table.getAvailableActions(latest.playerId);
+      if (!latestAvail) return;
+
+      const reason = err instanceof Error ? err.message : "未知错误";
+      console.warn(`[LlmAgent] ${latest.nickname} fallback:`, reason);
+      const fallbackAction = latestAvail.canCheck ? "check" : "fold";
+      table.addLog(
+        `${latest.nickname} API 异常（${reason}），已自动${fallbackAction === "check" ? "过牌" : "弃牌"}`,
+        "system",
+      );
+      table.act(latest.playerId, fallbackAction);
+      if (ctx.llmAbort === abort) ctx.llmAbort = undefined;
+      this.syncTimersAfterStateChange(ctx);
+      this.broadcastRoom(ctx);
+    }
+  }
+
   private clearRoomTimers(ctx: RoomContext): void {
+    if (ctx.llmAbort) {
+      ctx.llmAbort.abort();
+      ctx.llmAbort = undefined;
+    }
     for (const key of ["turnTimer", "autoActTimer", "runoutTimer", "nextHandTimer"] as const) {
       const t = ctx[key];
       if (t) {

@@ -108,6 +108,10 @@ npm run dev:lag
 | `DATA_DIR` | `./data` | 数据目录：战绩流水、房间存档 `rooms.json`、账号 `users.json`、证书 `tls/` |
 | `AUTH` | （开启） | 设为 `off` 关闭账号功能，回到“输入昵称即玩”（不建议在公网这样用） |
 | `TLS_DIR` | `$DATA_DIR/tls` | 服务器证书目录（`server.key`、`server.crt`、`ca.crt`）；有证书就在同一端口启用 HTTPS |
+| `ANTHROPIC_API_KEY` | — | Claude API 玩家密钥（也支持 `CLAUDE_API_KEY`、`ANTHROPIC_MODEL`、`ANTHROPIC_BASE_URL`） |
+| `OPENAI_API_KEY` | — | OpenAI API 玩家密钥（也支持 `OPENAI_MODEL`、`OPENAI_BASE_URL`） |
+| `DEEPSEEK_API_KEY` | — | DeepSeek API 玩家密钥（也支持 `DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`） |
+| `LLM_TIMEOUT_MS` | `20000` | 单次大模型 API 决策超时时间（毫秒），超时后自动过牌/弃牌 |
 
 健康检查接口：`GET /api/health`（返回房间数、运行时间与内存占用；启用 HTTPS 后用 http:// 和 https:// 访问都能拿到）。
 
