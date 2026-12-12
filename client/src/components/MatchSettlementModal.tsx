@@ -95,10 +95,10 @@ export function MatchSettlementModal({
   const multiOut = outOrder.length > 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040812]/85 backdrop-blur-sm p-3">
       <div
-        className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border-2 border-nb-ink bg-slate-900 ${
-          celebrate ? "fx-champion-pop shadow-[6px_6px_0_var(--color-amber-400)]" : "shadow-[6px_6px_0_var(--nb-ink)]"
+        className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[2px] border-2 border-[#FFFFFF] bg-[#081538]/95 ${
+          celebrate ? "fx-champion-pop shadow-[8px_8px_0_#D63232]" : "shadow-[8px_8px_0_#015FCC]"
         }`}
       >
         {/* Confetti overlay ONLY when automatic bust / sole-survivor end */}
@@ -127,27 +127,27 @@ export function MatchSettlementModal({
 
         {/* Header */}
         <div
-          className="relative z-20 flex items-center justify-between gap-2 border-b-2 border-nb-ink px-4 py-3 sm:px-5 sm:py-4"
+          className="relative z-20 flex items-center justify-between gap-2 border-b border-[#00E5FF]/35 bg-[#040812]/80 px-4 py-3 sm:px-5 sm:py-4"
         >
           <div className="flex min-w-0 items-center gap-3">
             {celebrate ? (
-              <div className="nb-sm flex h-11 w-11 shrink-0 -rotate-3 items-center justify-center rounded-lg bg-amber-400 text-nb-ink">
-                <Trophy className="h-6 w-6" />
+              <div className="p3r-skew flex h-11 w-11 shrink-0 items-center justify-center bg-[#00E5FF] text-[#040812] shadow-[3px_3px_0_#1E62D0]">
+                <Trophy className="p3r-unskew h-6 w-6" />
               </div>
             ) : (
-              <div className="nb-sm flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300">
-                <Flag className="h-5 w-5" />
+              <div className="p3r-skew flex h-10 w-10 shrink-0 items-center justify-center border border-[#1E62D0]/70 bg-[#0b1a36] text-[#00E5FF]">
+                <Flag className="p3r-unskew h-5 w-5" />
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white">
+              <h2 className="p3r-display text-base sm:text-lg font-extrabold tracking-wide text-[#F8FAFC]">
                 {settlement.reason === "last_survivor"
                   ? "本场决胜 · 终局结算"
                   : settlement.reason === "player_busted"
                     ? "玩家出局 · 终局结算"
                     : "本场游戏已停止 · 终局结算"}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#7FA1C3]">
                 {settlement.reason === "last_survivor" && settlement.championName
                   ? `仅剩 ${settlement.championName} 存活 · 共进行 ${settlement.handCount} 局`
                   : settlement.reason === "player_busted"
@@ -160,7 +160,7 @@ export function MatchSettlementModal({
             type="button"
             onClick={onClose}
             aria-label="关闭结算面板"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-[2px] border border-transparent p-1.5 text-[#7FA1C3] transition-colors hover:border-[#00E5FF]/50 hover:bg-[#0b1a36] hover:text-[#00E5FF]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -171,87 +171,103 @@ export function MatchSettlementModal({
           {/* Winner & Loser Dual Spotlight (with EXTRA emphasis on Losers) */}
           {(winners.length > 0 || losers.length > 0) && (
             <div className="relative z-20 mx-3 mt-3 grid grid-cols-1 gap-2.5 sm:mx-5 sm:mt-4 sm:grid-cols-2 sm:gap-3">
-              {/* Winner Spotlight */}
+              {/* Winner Spotlight (True P3R inverted white card + crimson hard offset shadow) */}
               {primaryWinner && (
                 <div
                   data-settlement-spotlight="winner"
-                  className="nb rounded-lg border-amber-400 bg-slate-800 px-4 py-3"
+                  className="relative overflow-hidden border-2 border-[#FFFFFF] bg-[#FFFFFF] px-4 py-3 text-[#040812] shadow-[6px_6px_0_#D63232]"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="nb-sm inline-flex -rotate-2 items-center gap-1.5 rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold text-nb-ink">
-                      <Crown className="h-3.5 w-3.5" />
-                      本场胜者
+                  <span
+                    aria-hidden
+                    className="p3r-watermark pointer-events-none absolute -bottom-2 -right-2 text-5xl text-[#015FCC]/12"
+                  >
+                    WINNER
+                  </span>
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="p3r-skew inline-flex items-center gap-1.5 bg-[#040812] px-2.5 py-0.5 text-[11px] font-black text-[#FFFFFF] shadow-[2px_2px_0_#C4001A]">
+                      <span className="p3r-unskew inline-flex items-center gap-1.5">
+                        <Crown className="h-3.5 w-3.5 text-[#3CE2FF]" />
+                        本场胜者
+                      </span>
                     </span>
-                    <span className="font-mono text-xs text-amber-200/80">
+                    <span className="p3r-num text-xs font-bold text-[#015FCC]">
                       {primaryWinner.handsWon}/{primaryWinner.handsPlayed} 胜
                     </span>
                   </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-2">
-                    <div className="truncate text-base font-extrabold text-white">
+                  <div className="relative mt-2 flex items-baseline justify-between gap-2">
+                    <div className="truncate text-lg font-black text-[#000000]">
                       {winners.length > 1
                         ? winners.map((w) => w.nickname).join("、")
                         : primaryWinner.nickname}
                     </div>
-                    <div className="shrink-0 font-mono text-sm font-extrabold text-emerald-300">
+                    <div className="p3r-num shrink-0 text-base font-black text-[#C4001A]">
                       {primaryWinner.netProfit > 0
                         ? `+${primaryWinner.netProfit}`
                         : primaryWinner.netProfit}
                     </div>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">
+                  <div className="relative mt-0.5 text-[11px] font-semibold text-[#031F64]">
                     最终筹码{" "}
-                    <span className="font-mono font-bold text-white">
+                    <span className="p3r-num font-black text-[#000000]">
                       {primaryWinner.finalChips}
                     </span>
                   </div>
                 </div>
               )}
 
-              {/* Loser Spotlight — extra crimson highlight! */}
+              {/* Loser Spotlight — crisp crimson/dark P3R contrast card */}
               {losers.length > 0 && (
                 <div
                   data-settlement-spotlight="loser"
-                  className="nb rounded-lg border-rose-400 bg-rose-950 px-4 py-3"
+                  className="relative overflow-hidden border-2 border-[#FF2A54] bg-[#C4001A] px-4 py-3 text-[#FFFFFF] shadow-[6px_6px_0_#000000]"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="nb-sm inline-flex rotate-1 items-center gap-1.5 rounded-md bg-rose-700 px-2 py-0.5 text-[11px] font-black text-rose-50">
-                      <span>🚻</span>
-                      {multiOut
-                        ? `淘汰出局 · ${outOrder.length} 人`
-                        : bustedRows.length > 0
-                          ? "本场败者 · 淘汰出局"
-                          : "本场败者 · 垫底"}
+                  <span
+                    aria-hidden
+                    className="p3r-watermark pointer-events-none absolute -bottom-2 -right-2 text-5xl text-[#000000]/22"
+                  >
+                    DEFEAT
+                  </span>
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="p3r-skew inline-flex items-center gap-1.5 bg-[#000000] px-2.5 py-0.5 text-[11px] font-black text-[#FFFFFF]">
+                      <span className="p3r-unskew inline-flex items-center gap-1.5">
+                        <span>🚻</span>
+                        {multiOut
+                          ? `淘汰出局 · ${outOrder.length} 人`
+                          : bustedRows.length > 0
+                            ? "本场败者 · 淘汰出局"
+                            : "本场败者 · 垫底"}
+                      </span>
                     </span>
                     {!multiOut && (
-                      <span className="font-mono text-xs font-bold text-rose-200/90">
+                      <span className="p3r-num text-xs font-bold text-[#FFFFFF]/90">
                         {losers[0].handsWon}/{losers[0].handsPlayed} 胜
                       </span>
                     )}
                   </div>
                   {multiOut ? (
                     <>
-                      <div className="mt-2 text-base font-black leading-snug text-rose-100">
+                      <div className="relative mt-2 text-base font-black leading-snug text-[#FFFFFF]">
                         {outOrder.map((r) => r.nickname).join(" → ")}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-rose-200/80">
+                      <div className="relative mt-0.5 text-[11px] text-[#FFFFFF]/85">
                         按出局先后，最先出局的 {outOrder[0].nickname} 垫底
                       </div>
                     </>
                   ) : (
                     <>
-                      <div className="mt-2 flex items-baseline justify-between gap-2">
-                        <div className="truncate text-base font-black text-rose-100">
+                      <div className="relative mt-2 flex items-baseline justify-between gap-2">
+                        <div className="truncate text-lg font-black text-[#FFFFFF]">
                           {losers.map((l) => l.nickname).join("、")}
                         </div>
-                        <div className="shrink-0 font-mono text-sm font-black text-rose-300">
+                        <div className="p3r-num shrink-0 text-base font-black text-[#FFFFFF]">
                           {losers[0].netProfit > 0
                             ? `+${losers[0].netProfit}`
                             : losers[0].netProfit}
                         </div>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-rose-200/80">
+                      <div className="relative mt-0.5 text-[11px] text-[#FFFFFF]/85">
                         最终筹码{" "}
-                        <span className="font-mono font-black text-rose-300">
+                        <span className="p3r-num font-black text-[#FFFFFF]">
                           {losers[0].finalChips}
                         </span>
                         {bustedRows.length > 0 && "（已归零阵亡）"}
@@ -265,9 +281,9 @@ export function MatchSettlementModal({
 
           {/* Rankings Table */}
           <div className="relative p-3 sm:p-5">
-            <div className="overflow-x-auto rounded-lg border-2 border-nb-ink bg-slate-950/60">
+            <div className="overflow-x-auto border border-[#1E62D0]/55 bg-[#040812]/70">
               <table className="w-full text-left text-xs sm:text-sm [&_td]:px-2 [&_td]:py-2 sm:[&_td]:px-3 sm:[&_td]:py-2.5 [&_th]:px-2 [&_th]:py-2 [&_th]:whitespace-nowrap sm:[&_th]:px-3 sm:[&_th]:py-2.5">
-                <thead className="border-b-2 border-nb-ink bg-slate-800 text-slate-300">
+                <thead className="p3r-display border-b border-[#00E5FF]/35 bg-[#0b1a36] text-[11px] tracking-wider text-[#7FA1C3]">
                   <tr>
                     <th>排名</th>
                     <th>玩家</th>
@@ -286,7 +302,7 @@ export function MatchSettlementModal({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80">
+                <tbody className="divide-y divide-[#1E62D0]/25">
                   {rows.map((row) => {
                     const isMe = row.playerId === myPlayerId;
                     const winRow = isWinner(row);
@@ -301,31 +317,31 @@ export function MatchSettlementModal({
                         data-settlement-role={loseRow ? "loser" : winRow ? "winner" : "normal"}
                         className={
                           loseRow
-                            ? "border-l-4 border-l-rose-400 bg-rose-950/70"
+                            ? "border-l-4 border-l-[#FF2A54] bg-[#2a0714]/60"
                             : winRow
-                              ? "border-l-4 border-l-amber-400 bg-amber-400/10"
+                              ? "border-l-4 border-l-[#00E5FF] bg-[#00E5FF]/10"
                               : isMe
-                                ? "bg-sky-500/10"
-                                : "hover:bg-slate-800/35"
+                                ? "bg-[#1E62D0]/15"
+                                : "hover:bg-[#0b1a36]/55"
                         }
                       >
-                        <td className="font-mono font-bold whitespace-nowrap">
-                          <span className={loseRow ? "text-rose-300" : winRow ? "text-amber-300" : "text-slate-200"}>
+                        <td className="p3r-num font-bold whitespace-nowrap">
+                          <span className={loseRow ? "text-[#FF2A54]" : winRow ? "text-[#00E5FF]" : "text-[#F8FAFC]"}>
                             {rankBadge(row.rank)}
                           </span>
                         </td>
                         <td className="max-w-0 w-full">
-                          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-100">
-                            {row.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-400" />}
+                          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-[#F8FAFC]">
+                            {row.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-[#00E5FF]" />}
                             <span
                               className={`min-w-0 truncate ${
-                                loseRow ? "font-extrabold text-rose-100" : winRow ? "font-extrabold text-amber-100" : ""
+                                loseRow ? "font-extrabold text-[#ffe4ea]" : winRow ? "font-extrabold text-[#F8FAFC]" : ""
                               }`}
                             >
                               {row.nickname}
                             </span>
                             {isMe && (
-                              <span className="shrink-0 rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                              <span className="shrink-0 rounded-[2px] border border-[#00E5FF]/45 bg-[#1E62D0]/30 px-1.5 py-0.5 text-[10px] font-bold text-[#00E5FF]">
                                 你
                               </span>
                             )}
@@ -333,7 +349,7 @@ export function MatchSettlementModal({
                             {winRow && (
                               <span
                                 title="胜者"
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-amber-400 px-1 py-0.5 text-[10px] font-extrabold text-nb-ink sm:px-1.5"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-[#00E5FF] px-1 py-0.5 text-[10px] font-black text-[#040812] sm:px-1.5"
                               >
                                 👑<span className="hidden sm:inline"> 胜者</span>
                               </span>
@@ -341,7 +357,7 @@ export function MatchSettlementModal({
                             {loseRow && (
                               <span
                                 title={row.finalChips <= 0 ? "败者·出局" : "败者·垫底"}
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-rose-700 px-1 py-0.5 text-[10px] font-black text-rose-50 sm:px-1.5"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-[#FF2A54] px-1 py-0.5 text-[10px] font-black text-[#F8FAFC] sm:px-1.5"
                               >
                                 🚻
                                 <span className="hidden sm:inline">
@@ -352,35 +368,35 @@ export function MatchSettlementModal({
                           </div>
                         </td>
                         <td
-                          className={`text-right font-mono font-bold ${
+                          className={`p3r-num text-right font-bold ${
                             loseRow
-                              ? "text-rose-300 font-black"
+                              ? "text-[#FF2A54] font-black"
                               : winRow
-                                ? "text-amber-200"
-                                : "text-white"
+                                ? "text-[#00E5FF]"
+                                : "text-[#F8FAFC]"
                           }`}
                         >
                           {row.finalChips}
                         </td>
-                        <td className="hidden text-right font-mono text-slate-400 sm:table-cell">
+                        <td className="p3r-num hidden text-right text-[#7FA1C3] sm:table-cell">
                           {row.totalBuyIn}
                         </td>
                         <td
-                          className={`text-right font-mono font-extrabold whitespace-nowrap ${
+                          className={`p3r-num text-right font-extrabold whitespace-nowrap ${
                             loseRow
-                              ? "text-rose-400"
+                              ? "text-[#FF2A54]"
                               : row.netProfit > 0
-                                ? "text-emerald-400"
+                                ? "text-[#00E5FF]"
                                 : row.netProfit < 0
-                                  ? "text-rose-400"
-                                  : "text-slate-400"
+                                  ? "text-[#FF2A54]"
+                                  : "text-[#7FA1C3]"
                           }`}
                         >
                           {row.netProfit > 0 ? `+${row.netProfit}` : row.netProfit}
                         </td>
-                        <td className="text-right font-mono text-slate-300 whitespace-nowrap">
+                        <td className="p3r-num text-right text-[#F8FAFC]/85 whitespace-nowrap">
                           {row.handsWon}/{row.handsPlayed}
-                          <span className="ml-1 hidden text-[11px] text-slate-500 sm:inline">({winRate}%)</span>
+                          <span className="ml-1 hidden text-[11px] text-[#7FA1C3] sm:inline">({winRate}%)</span>
                         </td>
                       </tr>
                     );
@@ -392,7 +408,7 @@ export function MatchSettlementModal({
 
           {settlement.highlights && settlement.highlights.length > 0 && (
             <div data-settlement-highlights className="relative px-3 pb-3 sm:px-5 sm:pb-5">
-              <h3 className="mb-2 text-xs font-bold tracking-wide text-slate-300 sm:text-sm">本场之最</h3>
+              <h3 className="p3r-display mb-2 text-xs font-bold tracking-wider text-[#7FA1C3] sm:text-sm">本场之最</h3>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {settlement.highlights.map((h) => {
                   const meta = HIGHLIGHT_META[h.key];
@@ -401,19 +417,25 @@ export function MatchSettlementModal({
                   return (
                     <div
                       key={h.key}
-                      className={`nb-sm rounded-md px-2.5 py-2 ${mine ? "border-sky-300 bg-sky-950" : "bg-slate-800"}`}
+                      className={`border px-2.5 py-2 ${
+                        mine
+                          ? "border-[#00E5FF] bg-[#00E5FF]/10 shadow-[2px_2px_0_#00E5FF]"
+                          : "border-[#1E62D0]/45 bg-[#0b1a36]/85"
+                      }`}
                     >
-                      <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-[#7FA1C3]">
                         <span className="text-base leading-none">{meta.emoji}</span>
                         {meta.title}
                       </div>
-                      <div className="mt-1 flex min-w-0 items-center gap-1 text-sm font-bold text-white">
+                      <div className="mt-1 flex min-w-0 items-center gap-1 text-sm font-bold text-[#F8FAFC]">
                         <span className="min-w-0 truncate">{h.nickname}</span>
                         {mine && (
-                          <span className="shrink-0 rounded bg-sky-500/25 px-1 text-[10px] font-bold text-sky-200">你</span>
+                          <span className="shrink-0 rounded-[2px] border border-[#00E5FF]/45 bg-[#1E62D0]/30 px-1 text-[10px] font-bold text-[#00E5FF]">
+                            你
+                          </span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-[11px] leading-snug text-slate-400">{h.detail}</div>
+                      <div className="mt-0.5 text-[11px] leading-snug text-[#7FA1C3]">{h.detail}</div>
                     </div>
                   );
                 })}
@@ -423,31 +445,37 @@ export function MatchSettlementModal({
         </div>
 
         {/* Footer */}
-        <div className="relative z-20 flex flex-wrap items-center justify-end gap-2 border-t-2 border-nb-ink bg-slate-900 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
+        <div className="relative z-20 flex flex-wrap items-center justify-end gap-2.5 border-t border-[#00E5FF]/35 bg-[#040812]/85 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-200 hover:bg-slate-700"
+            className="p3r-skew p3r-wipe border border-[#1E62D0]/70 bg-[#0b1a36] px-4 py-2 text-xs sm:text-sm font-bold text-[#F8FAFC] hover:border-[#FFFFFF]"
           >
-            关闭
+            <span className="p3r-unskew inline-block">关闭</span>
           </button>
           {isHost ? (
             <button
               type="button"
               onClick={onResetMatch}
-              className="nb-sm nb-press inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-2 text-xs sm:text-sm font-bold text-nb-ink hover:bg-emerald-300"
+              style={{ "--wipe-color": "#FFFFFF", "--wipe-text": "#000000" } as React.CSSProperties}
+              className="p3r-skew p3r-wipe inline-flex items-center border border-[#3CE2FF] bg-[#3CE2FF] px-4 py-2 text-xs sm:text-sm font-black text-[#000000] shadow-[4px_4px_0_#C4001A]"
             >
-              <RotateCcw className="h-4 w-4" />
-              重置筹码 · 开始新一场
+              <span className="p3r-unskew inline-flex items-center gap-1.5">
+                <RotateCcw className="h-4 w-4" />
+                重置筹码 · 开始新一场
+              </span>
             </button>
           ) : (
             <button
               type="button"
               onClick={onLeave}
-              className="nb-sm nb-press inline-flex items-center gap-1.5 rounded-md bg-rose-800 px-4 py-2 text-xs sm:text-sm font-bold text-rose-50 hover:bg-rose-700"
+              style={{ "--wipe-color": "#FFFFFF", "--wipe-text": "#C4001A" } as React.CSSProperties}
+              className="p3r-skew p3r-wipe inline-flex items-center border border-[#FF2A54] bg-[#C4001A] px-4 py-2 text-xs sm:text-sm font-black text-[#FFFFFF] shadow-[4px_4px_0_#000000]"
             >
-              <LogOut className="h-4 w-4" />
-              离开房间
+              <span className="p3r-unskew inline-flex items-center gap-1.5">
+                <LogOut className="h-4 w-4" />
+                离开房间
+              </span>
             </button>
           )}
         </div>

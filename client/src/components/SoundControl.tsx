@@ -37,9 +37,9 @@ export function useSoundSettings(): SoundSettings {
 }
 
 export function VolumeIcon({ s, className }: { s: SoundSettings; className?: string }) {
-  if (s.muted || s.volume === 0) return <VolumeX className={`${className} text-rose-400`} />;
-  if (s.volume < 0.5) return <Volume1 className={`${className} text-emerald-400`} />;
-  return <Volume2 className={`${className} text-emerald-400`} />;
+  if (s.muted || s.volume === 0) return <VolumeX className={`${className} text-[#FF2A54]`} />;
+  if (s.volume < 0.5) return <Volume1 className={`${className} text-[#00E5FF]`} />;
+  return <Volume2 className={`${className} text-[#00E5FF]`} />;
 }
 
 /** Mute toggle + volume slider (used in the header popover and the phone menu). */
@@ -52,7 +52,7 @@ export function VolumeSlider({ s }: { s: SoundSettings }) {
         onClick={s.toggleMute}
         aria-label={s.muted ? "开启音效" : "静音"}
         title={s.muted ? "开启音效" : "静音"}
-        className="rounded-lg p-1.5 hover:bg-slate-800"
+        className="rounded-[2px] border border-transparent p-1.5 hover:border-[#00E5FF]/40 hover:bg-[#0b1a36]"
       >
         <VolumeIcon s={s} className="h-4 w-4" />
       </button>
@@ -64,9 +64,9 @@ export function VolumeSlider({ s }: { s: SoundSettings }) {
         value={pct}
         onChange={(e) => s.setVolume(Number(e.target.value) / 100)}
         aria-label="音量"
-        className="h-2 min-w-0 flex-1 cursor-pointer accent-emerald-400"
+        className="p3r-slider min-w-0 flex-1 cursor-pointer"
       />
-      <span className="w-9 text-right font-mono text-xs tabular-nums text-slate-400">{pct}%</span>
+      <span className="p3r-num w-9 text-right font-mono text-xs tabular-nums text-[#7FA1C3]">{pct}%</span>
     </div>
   );
 }

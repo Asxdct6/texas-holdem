@@ -25,8 +25,8 @@ export function NetBadge({ rttMs }: { rttMs: number }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="到服务器的往返延迟，点开看详情"
-        className={`inline-flex items-center gap-1 rounded-md border-2 border-nb-ink bg-slate-800 px-2 py-0.5 text-xs font-mono hover:bg-slate-700 ${
-          rttMs < 120 ? "text-emerald-300" : rttMs < 280 ? "text-amber-300" : "text-rose-300"
+        className={`p3r-num inline-flex items-center gap-1 rounded-[2px] border border-[#1E62D0]/70 bg-[#0b1a36] px-2 py-0.5 text-xs font-bold hover:border-[#00E5FF] ${
+          rttMs < 120 ? "text-[#00E5FF]" : rttMs < 280 ? "text-[#F8FAFC]" : "text-[#FF2A54]"
         }`}
       >
         <Wifi className="h-3.5 w-3.5" />
@@ -35,7 +35,7 @@ export function NetBadge({ rttMs }: { rttMs: number }) {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="fx-fade-up fixed inset-x-3 top-14 z-50 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-left text-sm text-slate-200 shadow-2xl sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-1.5 sm:w-80">
+          <div className="p3r-glass fx-fade-up fixed inset-x-3 top-14 z-50 rounded-[2px] border border-[#00E5FF]/55 bg-[#081428]/95 p-4 text-left text-sm text-[#F8FAFC] shadow-[4px_4px_0_#1E62D0] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-1.5 sm:w-80">
             <NetDetails net={net} />
           </div>
         </>
@@ -49,22 +49,22 @@ function NetDetails({ net }: { net: NetStatus }) {
   const verdict = judge(net);
   return (
     <div className="space-y-3">
-      <h3 className="font-semibold text-white">网络状况</h3>
+      <h3 className="p3r-display font-bold tracking-wider text-[#00E5FF]">网络状况</h3>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-        <dt className="text-slate-400">最近一分钟</dt>
-        <dd className="font-mono">
+        <dt className="text-[#7FA1C3]">最近一分钟</dt>
+        <dd className="p3r-num text-[#F8FAFC]">
           {s ? `最低 ${s.min} · 中位 ${s.median} · 最高 ${s.max} ms` : "测量中…"}
-          {s && <span className="text-slate-500">（{s.count} 次）</span>}
+          {s && <span className="text-[#7FA1C3]">（{s.count} 次）</span>}
         </dd>
-        <dt className="text-slate-400">明显卡住</dt>
-        <dd>{s ? `${s.slow} 次` : "—"}<span className="text-slate-500">（3.5 秒以上没回应）</span></dd>
-        <dt className="text-slate-400">服务器卡顿</dt>
-        <dd className="font-mono">
+        <dt className="text-[#7FA1C3]">明显卡住</dt>
+        <dd className="p3r-num text-[#F8FAFC]">{s ? `${s.slow} 次` : "—"}<span className="text-[#7FA1C3]">（3.5 秒以上没回应）</span></dd>
+        <dt className="text-[#7FA1C3]">服务器卡顿</dt>
+        <dd className="p3r-num text-[#F8FAFC]">
           {net.serverLagMs === null ? "—" : `${net.serverLagMs} ms`}
-          <span className="font-sans text-slate-500">（最近十几秒最长一次）</span>
+          <span className="font-sans text-[#7FA1C3]">（最近十几秒最长一次）</span>
         </dd>
-        <dt className="text-slate-400">连接方式</dt>
-        <dd>
+        <dt className="text-[#7FA1C3]">连接方式</dt>
+        <dd className="text-[#F8FAFC]">
           {net.transport === "websocket"
             ? "WebSocket 长连接"
             : net.transport === "polling"
@@ -73,17 +73,17 @@ function NetDetails({ net }: { net: NetStatus }) {
         </dd>
       </dl>
       <p
-        className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
+        className={`border px-3 py-2 text-xs leading-relaxed ${
           verdict.tone === "ok"
-            ? "bg-emerald-500/10 text-emerald-200"
+            ? "border-[#00E5FF]/45 bg-[#00E5FF]/10 text-[#00E5FF]"
             : verdict.tone === "warn"
-              ? "bg-amber-500/10 text-amber-200"
-              : "bg-slate-800 text-slate-300"
+              ? "border-[#FF2A54]/55 bg-[#FF2A54]/12 text-[#ffe4ea]"
+              : "border-[#1E62D0]/55 bg-[#0b1a36] text-[#7FA1C3]"
         }`}
       >
         {verdict.text}
       </p>
-      <p className="text-[11px] leading-relaxed text-slate-500">
+      <p className="text-[11px] leading-relaxed text-[#7FA1C3]">
         最低值大致是线路本身的距离；最高和最低差得越多，线路越不稳。网页之间不能直接比：浏览器在后台时会少测。
       </p>
     </div>

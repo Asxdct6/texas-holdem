@@ -37,12 +37,12 @@ interface PlayingCardProps {
 }
 
 const SIZE_CLASSES: Record<NonNullable<PlayingCardProps["size"]>, string> = {
-  xs: "w-9 h-13 sm:w-11 sm:h-15 short:w-7 short:h-10 text-xs rounded-md",
+  xs: "w-9 h-13 sm:w-11 sm:h-15 short:w-7 short:h-10 text-xs p3r-chamfer-card",
   /** Opponent's hand turned face up: stays compact on phones. */
-  reveal: "w-9 h-13 sm:w-14 sm:h-20 short:w-9 short:h-13 text-xs sm:text-base short:text-xs rounded-md sm:rounded-lg short:rounded-md !p-1 sm:!p-2 short:!p-1",
-  sm: "w-12 h-17 sm:w-14 sm:h-20 short:w-12 short:h-17 text-sm sm:text-base short:text-sm rounded-lg",
-  md: "w-15 h-22 sm:w-20 sm:h-28 short:w-12 short:h-17 text-base sm:text-xl short:text-sm rounded-xl short:rounded-lg",
-  lg: "w-18 h-26 sm:w-22 sm:h-31 short:w-12 short:h-17 tight:w-14 tight:h-20 text-lg sm:text-2xl short:text-sm tight:text-base rounded-xl short:rounded-lg",
+  reveal: "w-9 h-13 sm:w-14 sm:h-20 short:w-9 short:h-13 text-xs sm:text-base short:text-xs p3r-chamfer-card !p-1 sm:!p-2 short:!p-1",
+  sm: "w-12 h-17 sm:w-14 sm:h-20 short:w-12 short:h-17 text-sm sm:text-base short:text-sm p3r-chamfer-card",
+  md: "w-15 h-22 sm:w-20 sm:h-28 short:w-12 short:h-17 text-base sm:text-xl short:text-sm p3r-chamfer-card",
+  lg: "w-18 h-26 sm:w-22 sm:h-31 short:w-12 short:h-17 tight:w-14 tight:h-20 text-lg sm:text-2xl short:text-sm tight:text-base p3r-chamfer-card",
 };
 
 function SuitSvg({
@@ -179,9 +179,24 @@ export function PlayingCard({
   if (faceDown || !card) {
     return (
       <div
-        className={`${sizeCls} nb-sm relative select-none bg-[oklch(35%_0.065_28)] flex items-center justify-center overflow-hidden`}
+        className={`${sizeCls} relative flex select-none items-center justify-center overflow-hidden border border-[#00E5FF]/55 bg-[#081428] shadow-[2px_2px_0_#02060F]`}
       >
-        <div className="w-[76%] h-[80%] rounded-sm border border-nb-paper/25 bg-[repeating-linear-gradient(45deg,oklch(95%_0.013_85/0.10)_0_2px,transparent_2px_6px)]" />
+        {/* P3R Shuffle Time geometric facet card back */}
+        <svg
+          viewBox="0 0 60 88"
+          aria-hidden
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          preserveAspectRatio="none"
+        >
+          <polygon points="0,0 60,0 60,30 0,58" fill="#015FCC" opacity="0.52" />
+          <polygon points="0,60 60,32 60,88 0,88" fill="#031F64" opacity="0.72" />
+          <line x1="0" y1="58" x2="60" y2="30" stroke="#3CE2FF" strokeWidth="1.5" opacity="0.9" />
+          <line x1="0" y1="62" x2="60" y2="34" stroke="#C4001A" strokeWidth="1" opacity="0.75" />
+          <line x1="0" y1="16" x2="60" y2="72" stroke="#83A5FF" strokeWidth="0.75" opacity="0.35" />
+        </svg>
+        <div className="relative z-10 h-[78%] w-[78%] border border-[#3CE2FF]/50 flex items-center justify-center">
+          <div className="h-3.5 w-3.5 rotate-45 border-[1.5px] border-[#F8FAFC] bg-[#015FCC] shadow-[1px_1px_0_#C4001A]" />
+        </div>
       </div>
     );
   }
@@ -195,15 +210,17 @@ export function PlayingCard({
   return (
     <div
       style={{ color: meta.hex, transitionDelay: `${emphasisDelayMs}ms` }}
-      className={`${sizeCls} nb-sm bg-nb-paper relative select-none transition-[translate,opacity,filter,box-shadow,border-color] duration-300 ${
-        highlight ? "ring-3 ring-amber-400 -translate-y-1.5" : ""
-      } ${dimmed ? "opacity-45 brightness-75 saturate-50" : ""} flex flex-col justify-between p-2 font-black leading-none overflow-hidden`}
+      className={`${sizeCls} relative select-none border bg-[#F8FAFC] transition-[translate,opacity,filter,box-shadow,border-color] duration-300 ${
+        highlight
+          ? "border-[#00E5FF] ring-2 ring-[#00E5FF] shadow-[4px_4px_0_#00E5FF,-2px_-2px_0_#C4001A] -translate-y-2"
+          : "border-[#040812] shadow-[2px_2px_0_#02060F]"
+      } ${dimmed ? "opacity-45 brightness-75 saturate-50" : ""} flex flex-col justify-between p-2 font-black leading-none overflow-hidden tabular-nums`}
     >
       {/* Subtle decorative inner frame for Aces */}
       {isAce && (
         <div
           style={{ borderColor: meta.hex }}
-          className="pointer-events-none absolute inset-[3px] rounded-[inherit] border opacity-20"
+          className="pointer-events-none absolute inset-[3px] border opacity-20"
         />
       )}
 

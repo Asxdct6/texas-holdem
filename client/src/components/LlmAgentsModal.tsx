@@ -163,36 +163,39 @@ export function LlmAgentsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b-2 border-nb-ink px-5 py-3.5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040812]/80 backdrop-blur-sm p-3">
+      <div className="p3r-glass flex max-h-[92dvh] w-full max-w-lg flex-col rounded-[2px] border border-[#00E5FF]/55 bg-[#081428]/95 shadow-[6px_6px_0_#1E62D0]">
+        <div className="flex items-center justify-between border-b border-[#00E5FF]/35 bg-[#040812]/80 px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-300" />
-            <h2 className="text-base font-semibold text-white">添加 API 玩家（大模型）</h2>
+            <Sparkles className="h-4 w-4 text-[#00E5FF]" />
+            <h2 className="p3r-display text-base font-extrabold tracking-wide text-[#F8FAFC]">
+              添加 API 玩家（大模型）
+            </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="关闭 API 玩家面板"
+            className="rounded-[2px] border border-transparent p-1.5 text-[#7FA1C3] hover:border-[#00E5FF]/50 hover:bg-[#0b1a36] hover:text-[#00E5FF]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="min-h-0 space-y-3 overflow-y-auto p-5 text-sm">
-          <p className="text-xs leading-relaxed text-slate-400">
+          <p className="text-xs leading-relaxed text-[#7FA1C3]">
             API 玩家每次轮到行动时会直接请求对应大模型接口做独立决策（不走本地 Bot 逻辑）。
             优先读取服务端环境变量，也可在下方展开临时覆盖 Key、模型或代理地址（Key 仅保存在服务端内存）。
           </p>
 
           {emptySeatCount <= 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <div className="border border-[#00E5FF]/50 bg-[#00E5FF]/10 px-3 py-2 text-xs text-[#00E5FF]">
               当前牌桌已满座，可先保存 API 配置，或踢出空位后再添加玩家。
             </div>
           )}
 
           {loading ? (
-            <div className="py-8 text-center text-xs text-slate-400">正在读取服务端配置状态…</div>
+            <div className="py-8 text-center text-xs text-[#7FA1C3]">正在读取服务端配置状态…</div>
           ) : (
             <div className="space-y-2.5">
               {statuses.map((st) => {
@@ -207,8 +210,8 @@ export function LlmAgentsModal({
                 return (
                   <div
                     key={p}
-                    className={`rounded-xl border bg-slate-950/70 transition ${
-                      isSelected ? accent.border : "border-slate-800"
+                    className={`rounded-[2px] border bg-[#040812]/75 transition ${
+                      isSelected ? accent.border : "border-[#1E62D0]/45"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
@@ -220,30 +223,30 @@ export function LlmAgentsModal({
                         className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                       >
                         <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border ${
                             isSelected
-                              ? "border-emerald-400 bg-emerald-500 text-slate-950"
-                              : "border-slate-600 bg-slate-900"
+                              ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
+                              : "border-[#1E62D0]/70 bg-[#0b1a36]"
                           }`}
                         >
                           {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
                         </span>
                         <span
-                          className={`shrink-0 rounded border px-1.5 py-0.5 text-xs font-bold ${accent.badge}`}
+                          className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-xs font-bold ${accent.badge}`}
                         >
                           {st.label}
                         </span>
-                        <span className="truncate font-mono text-xs text-slate-300">
+                        <span className="truncate font-mono text-xs text-[#F8FAFC]/85">
                           {d.model || st.activeModel}
                         </span>
                       </button>
 
                       <div className="flex shrink-0 items-center gap-2">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold ${
                             effectiveConfigured
-                              ? "bg-emerald-500/15 text-emerald-300"
-                              : "bg-amber-500/15 text-amber-300"
+                              ? "border-[#00E5FF]/45 bg-[#00E5FF]/12 text-[#00E5FF]"
+                              : "border-[#FF2A54]/45 bg-[#FF2A54]/12 text-[#FF2A54]"
                           }`}
                         >
                           {d.apiKey.trim()
@@ -259,7 +262,7 @@ export function LlmAgentsModal({
                           onClick={() =>
                             setExpanded((prev) => ({ ...prev, [p]: !prev[p] }))
                           }
-                          className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[#1E62D0]/60 bg-[#0b1a36] px-2 py-1 text-[11px] text-[#7FA1C3] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                         >
                           <KeyRound className="h-3 w-3" />
                           配置
@@ -273,9 +276,9 @@ export function LlmAgentsModal({
                     </div>
 
                     {isExpanded && (
-                      <div className="space-y-2 border-t border-slate-800/80 px-3.5 py-3 text-xs">
+                      <div className="space-y-2 border-t border-[#1E62D0]/35 px-3.5 py-3 text-xs">
                         <label className="block space-y-1">
-                          <div className="flex items-center justify-between text-slate-400">
+                          <div className="flex items-center justify-between text-[#7FA1C3]">
                             <span>API Key（{accent.hint}）</span>
                             {st.hasOverrideKey && !d.clearKey && (
                               <button
@@ -286,7 +289,7 @@ export function LlmAgentsModal({
                                     [p]: { ...prev[p], apiKey: "", clearKey: true },
                                   }))
                                 }
-                                className="text-[11px] text-rose-300 hover:underline"
+                                className="text-[11px] text-[#FF2A54] hover:underline"
                               >
                                 清除临时 Key
                               </button>
@@ -311,13 +314,13 @@ export function LlmAgentsModal({
                                 ? "服务端已配置（留空则保持当前 Key）"
                                 : "输入 API Key..."
                             }
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                            className="w-full rounded-[2px] border border-[#1E62D0]/65 bg-[#0b1a36] px-2.5 py-1.5 font-mono text-xs text-[#F8FAFC] focus:border-[#00E5FF] focus:outline-none"
                           />
                         </label>
 
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <label className="block space-y-1">
-                            <span className="text-slate-400">模型 (Model)</span>
+                            <span className="text-[#7FA1C3]">模型 (Model)</span>
                             <input
                               type="text"
                               value={d.model}
@@ -328,11 +331,11 @@ export function LlmAgentsModal({
                                 }))
                               }
                               placeholder={st.defaultModel}
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                              className="w-full rounded-[2px] border border-[#1E62D0]/65 bg-[#0b1a36] px-2.5 py-1.5 font-mono text-xs text-[#F8FAFC] focus:border-[#00E5FF] focus:outline-none"
                             />
                           </label>
                           <label className="block space-y-1">
-                            <span className="text-slate-400">接口地址 (Base URL)</span>
+                            <span className="text-[#7FA1C3]">接口地址 (Base URL)</span>
                             <input
                               type="text"
                               value={d.baseUrl}
@@ -343,7 +346,7 @@ export function LlmAgentsModal({
                                 }))
                               }
                               placeholder={st.defaultBaseUrl}
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                              className="w-full rounded-[2px] border border-[#1E62D0]/65 bg-[#0b1a36] px-2.5 py-1.5 font-mono text-xs text-[#F8FAFC] focus:border-[#00E5FF] focus:outline-none"
                             />
                           </label>
                         </div>
@@ -356,32 +359,34 @@ export function LlmAgentsModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#00E5FF]/35 bg-[#040812]/80 px-5 py-3.5">
           {hasDirtyConfig && (
             <button
               type="button"
               disabled={submitting}
               onClick={handleSaveOnly}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              className="p3r-skew p3r-wipe border border-[#1E62D0]/70 bg-[#0b1a36] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#00E5FF] disabled:opacity-50"
             >
-              仅保存配置
+              <span className="p3r-unskew inline-block">仅保存配置</span>
             </button>
           )}
           <button
             type="button"
             disabled={submitting || emptySeatCount <= 0}
             onClick={() => handleAddSelected(["claude", "openai", "deepseek"])}
-            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+            className="p3r-skew p3r-wipe border border-[#00E5FF]/60 bg-[#1E62D0]/25 px-3 py-1.5 text-xs font-bold text-[#00E5FF] hover:bg-[#1E62D0]/45 disabled:opacity-50"
           >
-            一键全加（3 家）
+            <span className="p3r-unskew inline-block">一键全加（3 家）</span>
           </button>
           <button
             type="button"
             disabled={submitting || emptySeatCount <= 0 || chosenProviders.length === 0}
             onClick={() => handleAddSelected(chosenProviders)}
-            className="nb-sm nb-press rounded-lg bg-emerald-400 px-4 py-1.5 text-xs font-bold text-nb-ink disabled:opacity-50"
+            className="p3r-skew p3r-wipe border border-[#00E5FF] bg-[#00E5FF] px-4 py-1.5 text-xs font-black text-[#040812] shadow-[3px_3px_0_#1E62D0] disabled:opacity-50"
           >
-            {submitting ? "处理中…" : `添加选中（${chosenProviders.length}）`}
+            <span className="p3r-unskew inline-block">
+              {submitting ? "处理中…" : `添加选中（${chosenProviders.length}）`}
+            </span>
           </button>
         </div>
       </div>

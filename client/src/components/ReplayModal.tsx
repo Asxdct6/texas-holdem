@@ -216,10 +216,10 @@ export function ReplayModal({
   }, [currentFrame]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4">
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040812]/82 backdrop-blur-sm p-2 sm:p-4">
+      <div className="p3r-glass flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[2px] border border-[#00E5FF]/55 bg-[#081428]/95 shadow-[6px_6px_0_#1E62D0]">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-nb-ink px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#00E5FF]/35 bg-[#040812]/80 px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2.5">
             {activeDemo ? (
               <button
@@ -228,22 +228,24 @@ export function ReplayModal({
                   setPlaying(false);
                   setActiveDemo(null);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                className="p3r-skew p3r-wipe inline-flex items-center border border-[#1E62D0]/70 bg-[#0b1a36] px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] hover:border-[#00E5FF]"
               >
-                <ArrowLeft className="h-4 w-4" />
-                返回列表
+                <span className="p3r-unskew inline-flex items-center gap-1">
+                  <ArrowLeft className="h-4 w-4" />
+                  返回列表
+                </span>
               </button>
             ) : (
-              <Film className="h-5 w-5 text-emerald-400" />
+              <Film className="h-5 w-5 text-[#00E5FF]" />
             )}
             <div>
-              <h2 className="text-sm sm:text-base font-semibold text-white">
+              <h2 className="p3r-display text-sm sm:text-base font-extrabold tracking-wide text-[#F8FAFC]">
                 {activeDemo
                   ? `Demo 回放 · 房间 ${activeDemo.roomCode} 第 ${activeDemo.handNumber} 局`
                   : "牌局 Demo 回放（服务器保留最近 100 场）"}
               </h2>
               {activeDemo && (
-                <p className="text-[11px] text-slate-400">
+                <p className="p3r-num text-[11px] text-[#7FA1C3]">
                   盲注 {activeDemo.smallBlind}/{activeDemo.bigBlind} ·{" "}
                   {new Date(activeDemo.timestamp).toLocaleString()}
                 </p>
@@ -256,10 +258,12 @@ export function ReplayModal({
               <button
                 type="button"
                 onClick={() => triggerDemoDownload(activeDemo)}
-                className="inline-flex items-center gap-1.5 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300"
+                className="p3r-skew p3r-wipe inline-flex items-center border border-[#00E5FF] bg-[#00E5FF] px-3 py-1.5 text-xs font-black text-[#040812] shadow-[2px_2px_0_#1E62D0]"
               >
-                <Download className="h-3.5 w-3.5" />
-                下载本地
+                <span className="p3r-unskew inline-flex items-center gap-1.5">
+                  <Download className="h-3.5 w-3.5" />
+                  下载本地
+                </span>
               </button>
             ) : (
               <>
@@ -273,16 +277,18 @@ export function ReplayModal({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  className="p3r-skew p3r-wipe inline-flex items-center border border-[#1E62D0]/70 bg-[#0b1a36] px-3 py-1.5 text-xs font-bold text-[#F8FAFC] hover:border-[#00E5FF]"
                 >
-                  <Upload className="h-3.5 w-3.5 text-sky-400" />
-                  导入本地 Demo
+                  <span className="p3r-unskew inline-flex items-center gap-1">
+                    <Upload className="h-3.5 w-3.5 text-[#00E5FF]" />
+                    导入本地 Demo
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={onRefresh}
                   title="刷新列表"
-                  className="rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
+                  className="rounded-[2px] border border-[#1E62D0]/70 bg-[#0b1a36] p-1.5 text-[#7FA1C3] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                 >
                   <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
                 </button>
@@ -292,7 +298,8 @@ export function ReplayModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="关闭回放面板"
+              className="rounded-[2px] border border-transparent p-1.5 text-[#7FA1C3] hover:border-[#00E5FF]/50 hover:bg-[#0b1a36] hover:text-[#00E5FF]"
             >
               <X className="h-5 w-5" />
             </button>
@@ -302,18 +309,20 @@ export function ReplayModal({
         {/* Body */}
         {activeDemo && currentFrame ? (
           <div className="flex flex-1 flex-col min-h-0 overflow-y-auto p-3 sm:p-5 gap-3">
-            {/* Mini Oval Replay Table */}
+            {/* Mini P3R Tactical Replay Arena */}
             <div className="relative mx-auto w-full max-w-3xl h-[360px] sm:h-[430px] shrink-0">
-              <div className="poker-rail absolute inset-x-[9%] inset-y-[15%] rounded-[999px] p-2.5 sm:p-3.5">
-                <div className="poker-felt relative h-full w-full rounded-[999px] border border-emerald-300/25 flex flex-col items-center justify-center px-4 text-center">
+              <div className="p3r-arena-frame p-2 sm:p-3 absolute inset-x-[9%] inset-y-[15%]">
+                <div className="p3r-arena relative h-full w-full border border-[#00E5FF]/40 flex flex-col items-center justify-center px-4 text-center">
                   <div className="mb-1.5 flex items-center gap-2">
-                    <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
-                      {STREET_LABELS[currentFrame.street] ?? currentFrame.street}
+                    <span className="p3r-skew border border-[#00E5FF]/50 bg-[#040812]/80 px-2.5 py-0.5 text-[11px] font-bold text-[#00E5FF]">
+                      <span className="p3r-unskew inline-block">
+                        {STREET_LABELS[currentFrame.street] ?? currentFrame.street}
+                      </span>
                     </span>
                     {currentFrame.totalPot > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/25 border border-amber-400/45 px-2.5 py-0.5 text-xs font-mono font-bold text-amber-300">
-                        <Coins className="h-3.5 w-3.5" />
-                        底池 {currentFrame.totalPot}
+                      <span className="p3r-num inline-flex items-center gap-1 border border-[#00E5FF] bg-[#040812]/85 px-2.5 py-0.5 text-xs font-extrabold text-[#F8FAFC] shadow-[2px_2px_0_#00E5FF]">
+                        <Coins className="h-3.5 w-3.5 text-[#00E5FF]" />
+                        POT {currentFrame.totalPot}
                       </span>
                     )}
                   </div>
@@ -323,7 +332,7 @@ export function ReplayModal({
                       {currentFrame.pots.map((pot, idx) => (
                         <span
                           key={`rpot-${idx}`}
-                          className="rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-mono text-amber-200"
+                          className="p3r-num border border-[#1E62D0]/70 bg-[#040812]/80 px-1.5 py-0.5 text-[10px] text-[#7FA1C3]"
                         >
                           {idx === 0 ? "主池" : `边池${idx}`} {pot.amount}
                         </span>
@@ -344,7 +353,7 @@ export function ReplayModal({
                   </div>
 
                   {currentFrame.showdownResults && (
-                    <div className="mt-1.5 rounded-lg border border-emerald-400/40 bg-black/70 px-3 py-1 text-[11px] text-emerald-200">
+                    <div className="mt-1.5 border border-[#00E5FF]/60 bg-[#040812]/85 px-3 py-1 text-[11px] font-semibold text-[#00E5FF] shadow-[2px_2px_0_#1E62D0]">
                       {activeDemo.summary}
                     </div>
                   )}
@@ -363,7 +372,7 @@ export function ReplayModal({
                   <div
                     key={`rseat-${player.seatIndex}`}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
-                      isFolded ? "opacity-50" : ""
+                      isFolded ? "p3r-folded" : ""
                     }`}
                     style={{ left: `${xPct}%`, top: `${yPct}%` }}
                   >
@@ -384,47 +393,47 @@ export function ReplayModal({
                       </div>
                     )}
                     <div
-                      className={`w-24 sm:w-30 rounded-lg border-2 px-2 py-1 text-[11px] shadow-sm ${
+                      className={`p3r-glass w-24 sm:w-30 border px-2 py-1 text-[11px] ${
                         isWinner
-                          ? "border-emerald-400 bg-emerald-950/90"
+                          ? "border-[#00E5FF] bg-[#0b1a36] shadow-[3px_3px_0_#00E5FF]"
                           : isActive
-                            ? "border-amber-400 bg-slate-900/95"
-                            : "border-slate-700 bg-slate-900/90"
+                            ? "border-[#00E5FF] bg-[#0b1a36]/95 shadow-[2px_2px_0_#00E5FF]"
+                            : "border-[#1E62D0]/60 bg-[#040812]/85"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="truncate font-bold text-white">
+                        <span className="truncate font-bold text-[#F8FAFC]">
                           {player.nickname}
                         </span>
                         <div className="flex items-center gap-0.5 shrink-0">
                           {isDealer && (
-                            <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-[9px] font-black text-slate-950">
-                              D
+                            <span className="inline-flex h-3.5 w-3.5 rotate-45 items-center justify-center border border-[#040812] bg-[#00E5FF] text-[8px] font-black text-[#040812]">
+                              <span className="-rotate-45">D</span>
                             </span>
                           )}
                           {isSB && (
-                            <span className="rounded bg-sky-500/30 px-1 text-[9px] text-sky-200">
+                            <span className="rounded-[2px] border border-[#00E5FF]/50 bg-[#1E62D0]/40 px-1 text-[9px] text-[#00E5FF]">
                               SB
                             </span>
                           )}
                           {isBB && (
-                            <span className="rounded bg-purple-500/30 px-1 text-[9px] text-purple-200">
+                            <span className="rounded-[2px] border border-[#FF2A54]/60 bg-[#FF2A54]/20 px-1 text-[9px] text-[#FF2A54]">
                               BB
                             </span>
                           )}
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="font-mono font-bold text-amber-300">
+                        <span className="p3r-num font-bold text-[#00E5FF]">
                           {player.chips}
                         </span>
-                        <span className="truncate text-slate-300">
+                        <span className="truncate text-[#7FA1C3]">
                           {player.handName ?? player.lastAction ?? ""}
                         </span>
                       </div>
                     </div>
                     {player.currentBet > 0 && (
-                      <div className="mt-0.5 rounded-full bg-slate-950/90 border border-amber-400/50 px-1.5 text-[10px] font-mono text-amber-300">
+                      <div className="p3r-num mt-0.5 border border-[#00E5FF]/70 bg-[#040812]/90 px-1.5 text-[10px] font-bold text-[#00E5FF]">
                         {player.currentBet}
                       </div>
                     )}
@@ -434,12 +443,12 @@ export function ReplayModal({
             </div>
 
             {/* Playback Controls */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2.5">
+            <div className="border border-[#1E62D0]/55 bg-[#040812]/80 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-amber-200">
+                <span className="font-semibold text-[#00E5FF]">
                   {currentFrame.caption}
                 </span>
-                <span className="font-mono text-slate-400">
+                <span className="p3r-num text-[#7FA1C3]">
                   步骤 {stepIdx + 1} / {totalSteps}
                 </span>
               </div>
@@ -453,7 +462,7 @@ export function ReplayModal({
                   setPlaying(false);
                   setStepIdx(Number(e.target.value));
                 }}
-                className="w-full cursor-pointer accent-emerald-500"
+                className="p3r-slider w-full cursor-pointer"
               />
 
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -464,7 +473,7 @@ export function ReplayModal({
                     setStepIdx(0);
                   }}
                   title="回到首步"
-                  className="rounded-lg bg-slate-800 p-2 text-slate-200 hover:bg-slate-700"
+                  className="border border-[#1E62D0]/60 bg-[#0b1a36] p-2 text-[#F8FAFC] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                 >
                   <SkipBack className="h-4 w-4" />
                 </button>
@@ -475,7 +484,7 @@ export function ReplayModal({
                     setStepIdx((s) => Math.max(0, s - 1));
                   }}
                   title="上一步"
-                  className="rounded-lg bg-slate-800 p-2 text-slate-200 hover:bg-slate-700"
+                  className="border border-[#1E62D0]/60 bg-[#0b1a36] p-2 text-[#F8FAFC] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -489,19 +498,21 @@ export function ReplayModal({
                       setPlaying((p) => !p);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 text-xs font-bold text-nb-ink hover:bg-emerald-300"
+                  className="p3r-skew p3r-wipe inline-flex items-center border border-[#00E5FF] bg-[#00E5FF] px-4 py-2 text-xs font-black text-[#040812] shadow-[2px_2px_0_#1E62D0]"
                 >
-                  {playing ? (
-                    <>
-                      <Pause className="h-4 w-4" />
-                      暂停
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-4 w-4 fill-current" />
-                      {stepIdx >= totalSteps - 1 ? "重播" : "播放"}
-                    </>
-                  )}
+                  <span className="p3r-unskew inline-flex items-center gap-1.5">
+                    {playing ? (
+                      <>
+                        <Pause className="h-4 w-4" />
+                        暂停
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4 fill-current" />
+                        {stepIdx >= totalSteps - 1 ? "重播" : "播放"}
+                      </>
+                    )}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -510,7 +521,7 @@ export function ReplayModal({
                     setStepIdx((s) => Math.min(totalSteps - 1, s + 1));
                   }}
                   title="下一步"
-                  className="rounded-lg bg-slate-800 p-2 text-slate-200 hover:bg-slate-700"
+                  className="border border-[#1E62D0]/60 bg-[#0b1a36] p-2 text-[#F8FAFC] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -521,7 +532,7 @@ export function ReplayModal({
                     setStepIdx(Math.max(0, totalSteps - 1));
                   }}
                   title="跳至结算"
-                  className="rounded-lg bg-slate-800 p-2 text-slate-200 hover:bg-slate-700"
+                  className="border border-[#1E62D0]/60 bg-[#0b1a36] p-2 text-[#F8FAFC] hover:border-[#00E5FF] hover:text-[#00E5FF]"
                 >
                   <SkipForward className="h-4 w-4" />
                 </button>
@@ -531,7 +542,7 @@ export function ReplayModal({
                   onClick={() =>
                     setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))
                   }
-                  className="ml-2 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-mono text-xs text-slate-200 hover:bg-slate-700"
+                  className="p3r-num ml-2 border border-[#1E62D0]/60 bg-[#0b1a36] px-2.5 py-1.5 text-xs font-bold text-[#00E5FF] hover:border-[#00E5FF]"
                 >
                   {speed}x
                 </button>
@@ -541,17 +552,17 @@ export function ReplayModal({
         ) : (
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
             {importError && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+              <div className="border border-[#FF2A54] bg-[#2a0714]/80 px-3.5 py-2.5 text-xs text-[#ffe4ea]">
                 {importError}
               </div>
             )}
 
             {loading && demos.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-400">
+              <div className="py-12 text-center text-sm text-[#7FA1C3]">
                 正在加载 Demo 列表...
               </div>
             ) : demos.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-400">
+              <div className="py-12 text-center text-sm text-[#7FA1C3]">
                 暂无已完成的牌局 Demo。打完一手牌后会自动保存（服务器最多保留最近 100 场），也可以点击右上角「导入本地 Demo」播放本地文件。
               </div>
             ) : (
@@ -559,24 +570,24 @@ export function ReplayModal({
                 {demos.map((d) => (
                   <div
                     key={d.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 hover:border-slate-700"
+                    className="flex flex-wrap items-center justify-between gap-3 border border-[#1E62D0]/45 bg-[#0b1a36]/80 px-4 py-3 hover:border-[#00E5FF]/60"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-                        <span className="rounded bg-slate-800 px-2 py-0.5 font-mono font-bold text-emerald-300">
+                        <span className="p3r-num border border-[#00E5FF]/45 bg-[#040812] px-2 py-0.5 font-bold text-[#00E5FF]">
                           {d.roomCode} · 第 {d.handNumber} 局
                         </span>
-                        <span className="text-slate-400">
+                        <span className="p3r-num text-[#7FA1C3]">
                           盲注 {d.smallBlind}/{d.bigBlind}
                         </span>
-                        <span className="text-slate-500">
+                        <span className="p3r-num text-[#7FA1C3]/80">
                           {d.playerCount} 人 · {d.frameCount} 步
                         </span>
                       </div>
-                      <div className="truncate text-xs text-slate-200">
+                      <div className="truncate text-xs text-[#F8FAFC]">
                         {d.summary}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="p3r-num text-[11px] text-[#7FA1C3]/80">
                         {new Date(d.timestamp).toLocaleString()}
                       </div>
                     </div>
@@ -586,19 +597,23 @@ export function ReplayModal({
                         type="button"
                         disabled={loadingDemoId === d.id}
                         onClick={() => handleOpenDemo(d.id)}
-                        className="inline-flex items-center gap-1 rounded-md nb-sm nb-press bg-emerald-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
+                        className="p3r-skew p3r-wipe inline-flex items-center border border-[#00E5FF] bg-[#00E5FF] px-3 py-1.5 text-xs font-black text-[#040812] shadow-[2px_2px_0_#1E62D0] disabled:opacity-50"
                       >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        回放
+                        <span className="p3r-unskew inline-flex items-center gap-1">
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          回放
+                        </span>
                       </button>
                       <button
                         type="button"
                         disabled={loadingDemoId === d.id}
                         onClick={() => handleDownloadById(d.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                        className="p3r-skew p3r-wipe inline-flex items-center border border-[#1E62D0]/70 bg-[#040812] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] hover:border-[#00E5FF] disabled:opacity-50"
                       >
-                        <Download className="h-3.5 w-3.5" />
-                        下载本地
+                        <span className="p3r-unskew inline-flex items-center gap-1">
+                          <Download className="h-3.5 w-3.5" />
+                          下载本地
+                        </span>
                       </button>
                     </div>
                   </div>

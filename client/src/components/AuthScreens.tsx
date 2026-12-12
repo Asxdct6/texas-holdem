@@ -3,20 +3,30 @@ import { KeyRound, LogIn, UserPlus } from "lucide-react";
 import { authApi, type AuthUser, type InviteInfo } from "../auth";
 
 const inputClass =
-  "w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none";
+  "w-full rounded-[2px] border border-[#1E62D0]/65 bg-[#040812]/85 px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#7FA1C3]/60 focus:border-[#00E5FF] focus:outline-none";
 const primaryButton =
-  "inline-flex w-full items-center justify-center gap-2 rounded-md nb-sm nb-press bg-emerald-400 py-3 text-sm font-bold text-nb-ink transition hover:bg-emerald-300 active:scale-[0.99] disabled:opacity-50";
+  "p3r-skew p3r-wipe inline-flex w-full items-center justify-center border border-[#3CE2FF] bg-[#3CE2FF] py-3 text-sm font-black text-[#000000] shadow-[5px_5px_0_#C4001A] disabled:opacity-50";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-full items-center justify-center bg-transparent p-4">
-      <div className="w-full max-w-sm nb rounded-lg bg-slate-900 p-6 [--tw-shadow:6px_6px_0_var(--nb-ink)]">
+    <div className="relative isolate flex min-h-full items-center justify-center bg-transparent p-4 overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 -z-20 bg-[#015FCC]/30"
+        style={{ clipPath: "polygon(0 0, 68% 0, 36% 100%, 0 100%)" }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 -z-20 bg-[#3CE2FF]/50"
+        style={{ clipPath: "polygon(69.1% 0, 69.35% 0, 37.35% 100%, 37.1% 100%)" }}
+      />
+      <div className="p3r-glass relative w-full max-w-sm rounded-[2px] border-2 border-[#FFFFFF]/85 bg-[#040812]/90 p-6 shadow-[8px_8px_0_#C4001A]">
         <div className="mb-5 text-center">
-          <div className="mx-auto mb-2 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-2xl font-bold text-emerald-400">
-            ♠
+          <div className="p3r-skew mx-auto mb-2.5 inline-flex h-12 w-12 items-center justify-center border-2 border-[#FFFFFF] bg-[#015FCC] text-2xl font-bold text-[#FFFFFF] shadow-[4px_4px_0_#C4001A]">
+            <span className="p3r-unskew">♠</span>
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-white">{title}</h1>
-          {subtitle && <p className="mt-1 text-xs text-slate-400">{subtitle}</p>}
+          <h1 className="p3r-display text-2xl font-black tracking-tight text-[#FFFFFF]">{title}</h1>
+          {subtitle && <p className="mt-1 text-xs font-semibold text-[#3CE2FF]">{subtitle}</p>}
         </div>
         {children}
       </div>
@@ -28,10 +38,10 @@ export function Notice({ tone = "error", children }: { tone?: "error" | "info"; 
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+      className={`mb-4 border px-3.5 py-2.5 text-xs leading-relaxed ${
         tone === "error"
-          ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
-          : "border-amber-500/30 bg-amber-500/10 text-amber-100"
+          ? "border-[#FF2A54] bg-[#2a0714]/85 text-[#ffe4ea]"
+          : "border-[#00E5FF]/55 bg-[#00E5FF]/10 text-[#F8FAFC]"
       }`}
     >
       {children}
@@ -47,12 +57,12 @@ export function Splash({ error, onRetry }: { error?: string; onRetry?: () => voi
           <Notice>{error}</Notice>
           {onRetry && (
             <button type="button" onClick={onRetry} className={primaryButton}>
-              重试
+              <span className="p3r-unskew inline-block">重试</span>
             </button>
           )}
         </>
       ) : (
-        <p className="text-center text-sm text-slate-400">正在连接…</p>
+        <p className="text-center text-sm text-[#7FA1C3]">正在连接…</p>
       )}
     </AuthCard>
   );
@@ -61,7 +71,7 @@ export function Splash({ error, onRetry }: { error?: string; onRetry?: () => voi
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs font-medium text-slate-300">{label}</span>
+      <span className="text-xs font-bold text-[#7FA1C3]">{label}</span>
       {children}
     </label>
   );
@@ -140,11 +150,13 @@ export function LoginScreen({
           />
         </Field>
         <button type="submit" disabled={busy} className={primaryButton}>
-          <LogIn className="h-4 w-4" />
-          {busy ? "登录中…" : "登录"}
+          <span className="p3r-unskew inline-flex items-center gap-2">
+            <LogIn className="h-4 w-4" />
+            {busy ? "登录中…" : "登录"}
+          </span>
         </button>
       </form>
-      <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">
+      <p className="mt-4 text-center text-xs leading-relaxed text-[#7FA1C3]">
         {shared ? (
           <>
             没有个人账号？用群里发的公共账号登录，进来后再填你自己的昵称；也可以向管理员要一个邀请链接。
@@ -212,7 +224,7 @@ export function LinkScreen({
       <AuthCard title={title}>
         <Notice>{loadError}</Notice>
         <button type="button" onClick={onCancel} className={primaryButton}>
-          去登录
+          <span className="p3r-unskew inline-block">去登录</span>
         </button>
       </AuthCard>
     );
@@ -272,12 +284,14 @@ export function LinkScreen({
           />
         </Field>
         <button type="submit" disabled={busy} className={primaryButton}>
-          {kind === "invite" ? <UserPlus className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}
-          {busy ? "请稍候…" : kind === "invite" ? "注册并进入" : "保存并进入"}
+          <span className="p3r-unskew inline-flex items-center gap-2">
+            {kind === "invite" ? <UserPlus className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}
+            {busy ? "请稍候…" : kind === "invite" ? "注册并进入" : "保存并进入"}
+          </span>
         </button>
       </form>
       {kind === "invite" && (
-        <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">
+        <p className="mt-4 text-center text-xs leading-relaxed text-[#7FA1C3]">
           这台设备会一直保持登录。换手机或电脑时，用这个昵称和密码登录。
         </p>
       )}

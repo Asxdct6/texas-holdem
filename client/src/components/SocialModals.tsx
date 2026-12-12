@@ -19,7 +19,7 @@ export function AvatarDot({
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full border-2 bg-slate-900 font-bold leading-none text-white ${className}`}
+      className={`p3r-chamfer-sm inline-flex shrink-0 items-center justify-center border-2 bg-[#040812] font-bold leading-none text-[#F8FAFC] ${className}`}
       style={{ borderColor: colorStyle(color).accent }}
     >
       {avatar ?? [...name][0]}
@@ -30,7 +30,7 @@ export function AvatarDot({
 const feltPreview = (color: PlayerColor | undefined): CSSProperties => {
   const [c, m] = colorStyle(color).felt;
   return {
-    background: `color-mix(in oklab, color-mix(in oklab, ${c} 40%, ${m}) 72%, var(--color-slate-800))`,
+    background: `radial-gradient(ellipse at 50% 45%, color-mix(in oklab, color-mix(in oklab, ${c} 40%, ${m}) 70%, #081428), #040812)`,
   };
 };
 
@@ -61,29 +61,31 @@ export function ProfileModal({
 
   return (
     <Modal title="头像与颜色" onClose={onClose}>
-      {error && <p className="mb-3 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>}
-      <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <div className="nb relative rounded-lg bg-slate-900 px-4 py-2">
+      {error && <p className="mb-3 border border-[#FF2A54] bg-[#2a0714]/85 px-3 py-2 text-xs text-[#ffe4ea]">{error}</p>}
+      <div className="flex items-center gap-3 border border-[#1E62D0]/55 bg-[#040812]/80 p-3">
+        <div className="p3r-glass relative border border-[#00E5FF] bg-[#081428] px-4 py-2 shadow-[3px_3px_0_#00E5FF]">
           <span className="absolute -left-2.5 -top-2.5">
             <AvatarDot name={user.name} avatar={avatar} color={color} />
           </span>
-          <div className="pl-3 text-sm font-bold text-white">{user.name}</div>
-          <div className="pl-3 font-mono text-sm font-extrabold text-amber-300">1000</div>
+          <div className="pl-3 text-sm font-bold text-[#F8FAFC]">{user.name}</div>
+          <div className="p3r-num pl-3 text-sm font-extrabold text-[#00E5FF]">1000</div>
         </div>
-        <div className="h-14 flex-1 rounded-[999px] border-[3px] border-nb-ink outline-2 outline-[oklch(23%_0.012_55)] transition-all" style={feltPreview(color)} />
+        <div className="h-14 flex-1 border-2 border-[#00E5FF]/45 outline-1 outline-[#1E62D0] transition-all" style={feltPreview(color)} />
       </div>
-      <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-        头像显示在你的名牌左上角。谁的筹码最多，桌布就换成谁的颜色（换成柔和的同色系，不会太抢眼）。
+      <p className="mt-2 text-[11px] leading-relaxed text-[#7FA1C3]">
+        头像显示在你的名牌左上角。谁的筹码最多，竞技场就换成谁的色调。
       </p>
 
-      <h3 className="mt-4 mb-1.5 text-xs font-semibold text-slate-300">头像</h3>
+      <h3 className="p3r-display mt-4 mb-1.5 text-xs font-bold text-[#00E5FF]">头像</h3>
       <div className="grid grid-cols-8 gap-1">
         <button
           type="button"
           onClick={() => setAvatar(undefined)}
           title="不用头像（显示名字的第一个字）"
-          className={`flex aspect-square items-center justify-center rounded-lg text-sm font-bold ${
-            avatar === undefined ? "bg-emerald-600/30 ring-2 ring-emerald-400 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+          className={`flex aspect-square items-center justify-center rounded-[2px] border text-sm font-bold ${
+            avatar === undefined
+              ? "border-[#00E5FF] bg-[#00E5FF]/20 text-[#00E5FF]"
+              : "border-[#1E62D0]/45 bg-[#0b1a36] text-[#F8FAFC] hover:border-[#00E5FF]/60"
           }`}
         >
           {[...user.name][0]}
@@ -93,8 +95,10 @@ export function ProfileModal({
             key={a}
             type="button"
             onClick={() => setAvatar(a)}
-            className={`flex aspect-square items-center justify-center rounded-lg text-xl ${
-              avatar === a ? "bg-emerald-600/30 ring-2 ring-emerald-400" : "bg-slate-800 hover:bg-slate-700"
+            className={`flex aspect-square items-center justify-center rounded-[2px] border text-xl ${
+              avatar === a
+                ? "border-[#00E5FF] bg-[#00E5FF]/20"
+                : "border-[#1E62D0]/45 bg-[#0b1a36] hover:border-[#00E5FF]/60"
             }`}
           >
             {a}
@@ -102,21 +106,23 @@ export function ProfileModal({
         ))}
       </div>
 
-      <h3 className="mt-4 mb-1.5 text-xs font-semibold text-slate-300">颜色</h3>
+      <h3 className="p3r-display mt-4 mb-1.5 text-xs font-bold text-[#00E5FF]">颜色</h3>
       <div className="grid grid-cols-5 gap-1.5">
         {PLAYER_COLORS.map((c) => {
           const st = COLOR_STYLES[c];
-          const picked = (color ?? "emerald") === c;
+          const picked = (color ?? "sky") === c;
           return (
             <button
               key={c}
               type="button"
-              onClick={() => setColor(c === "emerald" ? undefined : c)}
-              className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[11px] ${
-                picked ? "nb-sm bg-slate-700 text-white" : "border-2 border-transparent bg-slate-800 text-slate-300 hover:bg-slate-700"
+              onClick={() => setColor(c === "sky" ? undefined : c)}
+              className={`flex flex-col items-center gap-1 rounded-[2px] border px-1 py-1.5 text-[11px] ${
+                picked
+                  ? "border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF] shadow-[2px_2px_0_#1E62D0]"
+                  : "border-[#1E62D0]/45 bg-[#0b1a36] text-[#F8FAFC] hover:border-[#00E5FF]/60"
               }`}
             >
-              <span className="flex h-6 w-full overflow-hidden rounded-md">
+              <span className="flex h-6 w-full overflow-hidden border border-[#1E62D0]/45">
                 <span className="w-1/3" style={{ background: st.accent }} />
                 <span className="flex-1" style={feltPreview(c)} />
               </span>
@@ -126,17 +132,17 @@ export function ProfileModal({
         })}
       </div>
 
-      <div className="mt-5 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="nb-sm nb-press rounded-md bg-slate-800 px-4 py-2 font-semibold text-slate-300 hover:bg-slate-700">
-          取消
+      <div className="mt-5 flex justify-end gap-2.5">
+        <button type="button" onClick={onClose} className="p3r-skew p3r-wipe border border-[#1E62D0]/70 bg-[#0b1a36] px-4 py-2 font-bold text-[#F8FAFC] hover:border-[#00E5FF]">
+          <span className="p3r-unskew inline-block">取消</span>
         </button>
         <button
           type="button"
           disabled={busy}
           onClick={save}
-          className="rounded-md nb-sm nb-press bg-emerald-400 px-4 py-2 font-bold text-nb-ink hover:bg-emerald-300 disabled:opacity-50"
+          className="p3r-skew p3r-wipe border border-[#00E5FF] bg-[#00E5FF] px-4 py-2 font-black text-[#040812] shadow-[2px_2px_0_#1E62D0] disabled:opacity-50"
         >
-          {busy ? "保存中…" : "保存"}
+          <span className="p3r-unskew inline-block">{busy ? "保存中…" : "保存"}</span>
         </button>
       </div>
     </Modal>
@@ -187,9 +193,9 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
 
   return (
     <Modal title="赛季排行榜" onClose={onClose}>
-      {error && <p className="mb-3 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-200" role="alert">{error}</p>}
+      {error && <p className="mb-3 border border-[#FF2A54] bg-[#2a0714]/85 px-3 py-2 text-xs text-[#ffe4ea]" role="alert">{error}</p>}
       {!data || !season ? (
-        <p className="text-xs text-slate-500">{error ? "" : "加载中…"}</p>
+        <p className="text-xs text-[#7FA1C3]">{error ? "" : "加载中…"}</p>
       ) : (
         <>
           {seasons.length > 1 && (
@@ -199,35 +205,43 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                   key={s.id}
                   type="button"
                   onClick={() => setShownId(s.id)}
-                  className={`shrink-0 rounded-md px-3 py-1 text-xs font-semibold ${
-                    s.id === season.id ? "nb-sm bg-amber-400 text-nb-ink" : "border-2 border-transparent bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  className={`p3r-skew shrink-0 border px-3 py-1 text-xs font-bold ${
+                    s.id === season.id
+                      ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812] shadow-[2px_2px_0_#1E62D0]"
+                      : "border-[#1E62D0]/55 bg-[#0b1a36] text-[#F8FAFC] hover:border-[#00E5FF]"
                   }`}
                 >
-                  {s.name}
-                  {s.id === data.current.id && <span className="ml-1 text-emerald-300">· 进行中</span>}
+                  <span className="p3r-unskew inline-block">
+                    {s.name}
+                    {s.id === data.current.id && (
+                      <span className={`ml-1 ${s.id === season.id ? "text-[#040812]/80" : "text-[#00E5FF]"}`}>
+                        · 进行中
+                      </span>
+                    )}
+                  </span>
                 </button>
               ))}
             </div>
           )}
 
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-base font-bold text-white">
-              <Trophy className="h-4 w-4 text-amber-400" />
+            <h3 className="p3r-display flex items-center gap-1.5 text-base font-extrabold text-[#F8FAFC]">
+              <Trophy className="h-4 w-4 text-[#00E5FF]" />
               {season.name}
             </h3>
-            <span className="text-[11px] text-slate-400">
+            <span className="p3r-num text-[11px] text-[#7FA1C3]">
               {day(season.startedAt)} 开始{season.endedAt ? ` · ${day(season.endedAt)} 结束` : ""}
             </span>
           </div>
 
           {season.players.length === 0 ? (
-            <p className="rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-6 text-center text-xs leading-relaxed text-slate-500">
+            <p className="border border-[#1E62D0]/45 bg-[#040812]/70 px-3 py-6 text-center text-xs leading-relaxed text-[#7FA1C3]">
               还没有记录。两位以上登录了个人账号的玩家同桌，打完的每一局都会计入。
             </p>
           ) : (
-            <div className="overflow-hidden rounded-xl border border-slate-800">
-              <table className="w-full text-left text-xs sm:text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-1.5 [&_th]:font-medium [&_th]:whitespace-nowrap">
-                <thead className="bg-slate-800/80 text-[11px] text-slate-400 sm:text-xs">
+            <div className="overflow-hidden border border-[#1E62D0]/55 bg-[#040812]/70">
+              <table className="w-full text-left text-xs sm:text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-1.5 [&_th]:font-bold [&_th]:whitespace-nowrap">
+                <thead className="p3r-display border-b border-[#00E5FF]/35 bg-[#0b1a36] text-[11px] tracking-wider text-[#7FA1C3] sm:text-xs">
                   <tr>
                     <th className="w-8">#</th>
                     <th>玩家</th>
@@ -237,40 +251,44 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                     <th className="hidden text-right sm:table-cell">胜局</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80">
+                <tbody className="divide-y divide-[#1E62D0]/25">
                   {season.players.map((p, i) => {
                     const mine = p.userId === me.id;
                     return (
-                      <tr key={p.userId} className={mine ? "bg-sky-500/10" : i === 0 ? "bg-amber-500/10" : ""}>
-                        <td className="font-mono font-bold text-slate-300">
+                      <tr key={p.userId} className={mine ? "bg-[#1E62D0]/20" : i === 0 ? "bg-[#00E5FF]/10" : "hover:bg-[#0b1a36]/55"}>
+                        <td className="p3r-num font-bold text-[#F8FAFC]">
                           {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}
                         </td>
                         <td className="w-full max-w-0">
                           <div className="flex min-w-0 items-center gap-1.5">
                             <AvatarDot name={p.name} avatar={p.avatar} color={p.color} className="h-6 w-6 text-xs" />
-                            <span className="min-w-0 truncate font-semibold text-slate-100">{p.name}</span>
-                            {mine && <span className="shrink-0 rounded bg-sky-500/25 px-1 text-[10px] font-bold text-sky-200">你</span>}
+                            <span className="min-w-0 truncate font-semibold text-[#F8FAFC]">{p.name}</span>
+                            {mine && (
+                              <span className="shrink-0 rounded-[2px] border border-[#00E5FF]/50 bg-[#1E62D0]/30 px-1 text-[10px] font-bold text-[#00E5FF]">
+                                你
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td
-                          className={`whitespace-nowrap text-right font-mono font-extrabold ${
-                            p.net > 0 ? "text-emerald-400" : p.net < 0 ? "text-rose-400" : "text-slate-400"
+                          className={`p3r-num whitespace-nowrap text-right font-extrabold ${
+                            p.net > 0 ? "text-[#00E5FF]" : p.net < 0 ? "text-[#FF2A54]" : "text-[#7FA1C3]"
                           }`}
                         >
                           {signed(p.net)}
                         </td>
-                        <td className="text-right font-mono text-amber-200">
+                        <td className="p3r-num text-right text-[#00E5FF]">
                           {p.titles > 0 ? (
                             <span className="inline-flex items-center gap-0.5">
                               <Crown className="h-3 w-3" />
                               {p.titles}
                             </span>
                           ) : (
-                            <span className="text-slate-600">0</span>
+                            <span className="text-[#7FA1C3]/50">0</span>
                           )}
                         </td>
-                        <td className="text-right font-mono text-slate-300">{p.matches}</td>
-                        <td className="hidden whitespace-nowrap text-right font-mono text-slate-400 sm:table-cell">
+                        <td className="p3r-num text-right text-[#F8FAFC]">{p.matches}</td>
+                        <td className="p3r-num hidden whitespace-nowrap text-right text-[#7FA1C3] sm:table-cell">
                           {p.handsWon}/{p.hands}
                         </td>
                       </tr>
@@ -280,14 +298,14 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
               </table>
             </div>
           )}
-          <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-2 text-[11px] leading-relaxed text-[#7FA1C3]">
             按筹码盈亏排名。只算个人账号之间的对局：公共账号的游客和 Bot 不计入，只有你一个人对 Bot 的局也不算。本场自动结算时（出局人数到了房主的设定，或只剩一人），筹码第一的人记一次冠军；房主手动停止的场次不评冠军。
           </p>
 
           {me.isAdmin && season.id === data.current.id && (
-            <section className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-              <h4 className="text-xs font-semibold text-amber-200">管理员：开启新赛季</h4>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+            <section className="mt-4 border border-[#00E5FF]/45 bg-[#040812]/70 p-3">
+              <h4 className="p3r-display text-xs font-bold text-[#00E5FF]">管理员：开启新赛季</h4>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#7FA1C3]">
                 本赛季的排名会存档（随时能在上面翻看），新赛季从零开始。正在进行的对局，之后的手牌计入新赛季。
               </p>
               <div className="mt-2 flex gap-1.5">
@@ -298,15 +316,15 @@ export function SeasonModal({ me, onClose }: { me: AuthUser; onClose: () => void
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={`新赛季名称（默认 第 ${data.current.id + 1} 赛季）`}
                   aria-label="新赛季名称"
-                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-[2px] border border-[#1E62D0]/65 bg-[#0b1a36] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#7FA1C3]/60 focus:border-[#00E5FF] focus:outline-none"
                 />
                 <button
                   type="button"
                   disabled={busy}
                   onClick={startNext}
-                  className="nb-sm nb-press shrink-0 rounded-md bg-amber-400 px-3 py-1.5 text-xs font-bold text-nb-ink hover:bg-amber-300 disabled:opacity-50"
+                  className="p3r-skew p3r-wipe shrink-0 border border-[#00E5FF] bg-[#00E5FF] px-3 py-1.5 text-xs font-black text-[#040812] shadow-[2px_2px_0_#1E62D0] disabled:opacity-50"
                 >
-                  开启新赛季
+                  <span className="p3r-unskew inline-block">开启新赛季</span>
                 </button>
               </div>
             </section>

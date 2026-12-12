@@ -66,11 +66,11 @@ function computeWinScale(amount: number, bigBlind: number): number {
 }
 
 const SPARKLE_COLORS = [
-  "bg-amber-300",
-  "bg-yellow-200",
-  "bg-emerald-300",
-  "bg-amber-400",
-  "bg-white",
+  "bg-[#00E5FF]",
+  "bg-[#F8FAFC]",
+  "bg-[#1E62D0]",
+  "bg-[#38BDF8]",
+  "bg-[#00E5FF]",
 ];
 
 let nextId = 1;
@@ -81,12 +81,11 @@ export function logSeq(id: string): number {
 }
 
 function bubbleTone(text: string): string {
-  // Same colours as the action buttons: fold dark, check light, call mint, bet/raise amber.
-  if (text.startsWith("All-in")) return "bg-rose-800 text-rose-50";
-  if (text.startsWith("弃牌")) return "bg-slate-700 text-slate-200";
-  if (text.startsWith("过牌")) return "bg-slate-200 text-nb-ink";
-  if (text.startsWith("跟注")) return "bg-emerald-400 text-nb-ink";
-  return "bg-amber-400 text-nb-ink"; // bet / raise
+  if (text.startsWith("All-in")) return "border-[#FF2A54] bg-[#FF2A54] text-[#F8FAFC]";
+  if (text.startsWith("弃牌")) return "border-[#FF2A54]/70 bg-[#040812] text-[#FF2A54]";
+  if (text.startsWith("过牌")) return "border-[#7FA1C3]/70 bg-[#0B1A36] text-[#F8FAFC]";
+  if (text.startsWith("跟注")) return "border-[#1E62D0] bg-[#1E62D0] text-[#F8FAFC]";
+  return "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"; // bet / raise
 }
 
 /** Turns a log line like "老王 跟注 All-in (900)" into the bubble text for 老王. */
@@ -334,8 +333,8 @@ export function TableFx({
             <ChipStack amount={f.amount ?? 0} bigBlind={bb} showAmount={Boolean(f.showAmount)} />
           ) : (
             <div className="flex -space-x-3">
-              <div className="h-9 w-6 rounded-sm border border-indigo-300/60 bg-gradient-to-br from-indigo-700 to-slate-950 -rotate-12" />
-              <div className="h-9 w-6 rounded-sm border border-indigo-300/60 bg-gradient-to-br from-indigo-700 to-slate-950 rotate-6" />
+              <div className="h-9 w-6 border border-[#00E5FF]/65 bg-[#081428] -rotate-12" />
+              <div className="h-9 w-6 border border-[#00E5FF]/65 bg-[#081428] rotate-6" />
             </div>
           )}
         </div>
@@ -348,7 +347,7 @@ export function TableFx({
         return (
           <div
             key={b.id}
-            className={`fx-bubble nb-sm absolute whitespace-nowrap rounded-md px-2 py-0.5 text-xs sm:text-sm font-bold ${b.tone}`}
+            className={`fx-bubble p3r-chamfer-sm absolute whitespace-nowrap border px-2.5 py-0.5 text-xs sm:text-sm font-bold tabular-nums shadow-[2px_2px_0_#02060F] ${b.tone}`}
             // Bubble hangs above the seat; near the top edge it overlaps the (empty) card area instead.
             style={{ left: g.center.x, top: Math.max(30, g.center.y - g.height / 2 - 4) }}
           >
@@ -379,10 +378,10 @@ export function TableFx({
               return (
                 <div
                   key={`ring-${rIdx}`}
-                  className={`fx-win-ring absolute rounded-full ${
+                  className={`fx-win-ring absolute rotate-45 ${
                     rIdx === 1
-                      ? "border-2 border-emerald-300/85 shadow-[0_0_26px_rgba(52,211,153,0.65)]"
-                      : "border-2 border-amber-300/95 shadow-[0_0_28px_rgba(251,191,36,0.85)]"
+                      ? "border-2 border-[#1E62D0] shadow-[0_0_20px_rgba(30,98,208,0.75)]"
+                      : "border-2 border-[#00E5FF] shadow-[0_0_24px_rgba(0,229,255,0.85)]"
                   }`}
                   style={
                     {
@@ -413,7 +412,7 @@ export function TableFx({
               return (
                 <span
                   key={i}
-                  className={`fx-sparkle absolute ${sizeClass} ${color} shadow-[0_0_8px_rgba(251,191,36,0.85)]`}
+                  className={`fx-sparkle absolute ${sizeClass} ${color} shadow-[0_0_8px_rgba(0,229,255,0.85)]`}
                   style={
                     {
                       "--sx": `${sx}px`,
@@ -440,10 +439,10 @@ export function TableFx({
         return (
           <div
             key={f.id}
-            className={`fx-float-up absolute inline-flex items-center gap-1 whitespace-nowrap rounded-full border font-mono font-black ${
+            className={`fx-float-up p3r-chamfer-sm absolute inline-flex items-center gap-1.5 whitespace-nowrap border font-mono font-black tabular-nums ${
               f.isSelf || sc >= 0.65
-                ? "border-amber-200 bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow-[0_4px_24px_rgba(251,191,36,0.75)]"
-                : "border-amber-300/75 bg-slate-900/95 text-amber-300 shadow-[0_4px_16px_rgba(0,0,0,0.85)]"
+                ? "border-[#F8FAFC] bg-[#00E5FF] text-[#040812] shadow-[4px_4px_0_#040812]"
+                : "border-[#00E5FF] bg-[#081428]/95 text-[#00E5FF] shadow-[3px_3px_0_#040812]"
             }`}
             style={
               {

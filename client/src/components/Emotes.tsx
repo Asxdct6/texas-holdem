@@ -164,7 +164,7 @@ export function EmoteLayer({
         ) : (
           <span
             key={s.key}
-            className="fx-emote absolute max-w-48 rounded-lg border-2 bg-nb-paper px-3 py-1.5 text-center text-xs font-bold leading-snug text-nb-ink shadow-[3px_3px_0_var(--nb-ink)] sm:max-w-56 sm:text-sm"
+            className="fx-emote p3r-glass absolute max-w-48 rounded-[2px] border-2 bg-[#081428]/95 px-3 py-1.5 text-center text-xs font-bold leading-snug text-[#F8FAFC] shadow-[3px_3px_0_#00E5FF] sm:max-w-56 sm:text-sm"
             style={{ ...at, borderColor: colorStyle(sender?.color).accent }}
           >
             {emote.text}
@@ -212,14 +212,14 @@ export function EmotePicker({
   const targetPlayer = others.find((p) => p.playerId === target);
   return (
     <>
-      <div className={`fixed inset-0 z-40 ${sheet ? "bg-black/30" : ""}`} onClick={onClose} />
+      <div className={`fixed inset-0 z-40 ${sheet ? "bg-[#040812]/60 backdrop-blur-[1px]" : ""}`} onClick={onClose} />
       <div
         role="dialog"
         aria-label="表情与互动"
         className={
           sheet
-            ? "fx-fade-up fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[75dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-b-0 border-slate-700 bg-slate-900 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl"
-            : "fx-fade-up absolute right-2 top-full z-50 mt-1.5 w-[min(20rem,calc(100vw-1rem))] rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
+            ? "p3r-glass fx-fade-up fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[75dvh] w-full max-w-md overflow-y-auto border border-b-0 border-[#00E5FF]/60 bg-[#081428]/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_0_#1E62D0]"
+            : "p3r-glass fx-fade-up absolute right-2 top-full z-50 mt-1.5 w-[min(20rem,calc(100vw-1rem))] rounded-[2px] border border-[#00E5FF]/60 bg-[#081428]/95 p-3 shadow-[5px_5px_0_#1E62D0]"
         }
       >
         <div className="grid grid-cols-9 gap-0.5">
@@ -228,7 +228,7 @@ export function EmotePicker({
               key={id}
               type="button"
               onClick={() => onSend(id)}
-              className="rounded-lg py-1 text-2xl hover:bg-slate-800 active:scale-90"
+              className="rounded-[2px] py-1 text-2xl hover:bg-[#0b1a36] active:scale-90"
             >
               {EMOTES[id].text}
             </button>
@@ -240,15 +240,15 @@ export function EmotePicker({
               key={id}
               type="button"
               onClick={() => onSend(id)}
-              className="truncate rounded-lg bg-slate-800 px-2 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="truncate rounded-[2px] border border-[#1E62D0]/50 bg-[#0b1a36] px-2 py-1.5 text-left text-xs font-semibold text-[#F8FAFC] hover:border-[#00E5FF] hover:text-[#00E5FF]"
             >
               {EMOTES[id].text}
             </button>
           ))}
         </div>
 
-        <div className="mt-3 border-t-2 border-nb-ink pt-2.5">
-          <div className="mb-1.5 text-[11px] text-slate-400">
+        <div className="mt-3 border-t border-[#00E5FF]/30 pt-2.5">
+          <div className="mb-1.5 text-[11px] text-[#7FA1C3]">
             {others.length === 0 ? "桌上还没有别人" : "扔给谁？（也可以直接点对方的名牌）"}
           </div>
           {others.length > 0 && (
@@ -258,10 +258,10 @@ export function EmotePicker({
                   key={p.playerId}
                   type="button"
                   onClick={() => onTarget(p.playerId === target ? null : p.playerId)}
-                  className={`max-w-[7.5rem] truncate rounded-md border-2 px-2 py-0.5 text-xs font-semibold ${
+                  className={`max-w-[7.5rem] truncate rounded-[2px] border px-2 py-0.5 text-xs font-bold ${
                     p.playerId === target
-                      ? "border-nb-ink bg-amber-400 text-nb-ink"
-                      : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
+                      : "border-[#1E62D0]/60 bg-[#0b1a36] text-[#F8FAFC] hover:border-[#00E5FF]"
                   }`}
                 >
                   {p.avatar ? `${p.avatar} ` : ""}
@@ -278,7 +278,7 @@ export function EmotePicker({
                 disabled={!targetPlayer}
                 title={targetPlayer ? `扔给 ${targetPlayer.nickname}` : "先选一位玩家"}
                 onClick={() => targetPlayer && onSend(id, targetPlayer.playerId)}
-                className="rounded-lg py-1 text-2xl hover:bg-slate-800 active:scale-90 disabled:opacity-30 disabled:hover:bg-transparent"
+                className="rounded-[2px] py-1 text-2xl hover:bg-[#0b1a36] active:scale-90 disabled:opacity-30 disabled:hover:bg-transparent"
               >
                 {EMOTES[id].text}
               </button>
@@ -286,9 +286,9 @@ export function EmotePicker({
           </div>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 border-t-2 border-nb-ink pt-2 text-[11px]">
-          <span className={notice ? "text-amber-300" : "text-slate-500"}>{notice ?? "表情只是动画，不影响游戏"}</span>
-          <button type="button" onClick={onToggleMuted} className="shrink-0 rounded-md px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white">
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#00E5FF]/30 pt-2 text-[11px]">
+          <span className={notice ? "text-[#00E5FF]" : "text-[#7FA1C3]"}>{notice ?? "表情只是动画，不影响游戏"}</span>
+          <button type="button" onClick={onToggleMuted} className="shrink-0 rounded-[2px] border border-transparent px-1.5 py-0.5 text-[#7FA1C3] hover:border-[#00E5FF]/40 hover:bg-[#0b1a36] hover:text-[#00E5FF]">
             {muted ? "显示别人的表情" : "屏蔽别人的表情"}
           </button>
         </div>
