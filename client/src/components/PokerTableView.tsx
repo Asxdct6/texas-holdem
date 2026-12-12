@@ -1525,16 +1525,16 @@ export function PokerTableView({
   // Extra gap + px-1.5 keeps skewed hitboxes cleanly separated so clicks never overlap.
   const actionButtonsEl = (
     <div
-      className={`grid shrink-0 gap-2.5 sm:gap-3 px-1.5 ${
+      className={`grid shrink-0 gap-2.5 sm:gap-3 px-2.5 sm:px-3 pb-1 ${
         isAway
           ? isRight
             ? "h-[104px] grid-cols-2 content-end"
             : isHost && canModifyBetweenHands
-              ? "h-12 grid-cols-2"
-              : "h-12 grid-cols-1"
+              ? "h-13 grid-cols-2"
+              : "h-13 grid-cols-1"
           : isRight
             ? "h-[104px] grid-cols-2 content-end"
-            : "h-12 grid-cols-[1fr_1.15fr_1.45fr]"
+            : "h-13 grid-cols-[1fr_1.15fr_1.45fr]"
       }`}
     >
       {isAway ? (
@@ -2104,10 +2104,10 @@ export function PokerTableView({
       }
       className={
         isFloat
-          ? "p3r-glass p3r-chamfer pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] flex-col gap-2 overflow-y-auto border border-[#00E5FF]/65 p-3 shadow-[5px_5px_0_#00E5FF]"
+          ? "p3r-glass p3r-chamfer pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] flex-col gap-2 overflow-x-clip overflow-y-auto border border-[#00E5FF]/65 p-3 shadow-[5px_5px_0_#00E5FF]"
           : isRight
-            ? "p3r-glass col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-y-auto border-l border-[#00E5FF]/35 px-3.5 py-3.5"
-            : "p3r-glass col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col border-t border-[#00E5FF]/40 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+            ? "p3r-glass col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-x-clip overflow-y-auto border-l border-[#00E5FF]/35 px-3.5 py-3.5"
+            : "p3r-glass col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col overflow-x-clip border-t border-[#00E5FF]/40 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
       }
     >
       {isFloat && (

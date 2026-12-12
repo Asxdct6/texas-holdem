@@ -249,15 +249,15 @@
   @keyframes p3rRedShardPop {
     0% {
       opacity: 0;
-      transform: skewX(-12deg) translate(0, 0) scaleX(0.35) scaleY(0.95);
+      transform: skewX(-12deg) translate(0, 0) scaleX(0.45);
     }
     55% {
       opacity: 1;
-      transform: skewX(-12deg) translate(-6px, 5px) scaleX(1.06) scaleY(1.08);
+      transform: skewX(-12deg) translate(-4px, 4px) scale(1.02);
     }
     100% {
       opacity: 1;
-      transform: skewX(-12deg) translate(-4px, 4px) scaleX(1) scaleY(1);
+      transform: skewX(-12deg) translate(-3px, 3px) scale(1);
     }
   }
 
@@ -265,9 +265,7 @@
     position: relative;
     isolation: isolate;
     overflow: visible;
-    transition:
-      transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      color 110ms ease-out;
+    transition: color 110ms ease-out;
   }
   .p3r-action-btn::before {
     content: "";
@@ -276,7 +274,7 @@
     z-index: -2;
     background: var(--p3r-underlay, #c4001a);
     clip-path: polygon(0 6%, 100% 0, 96% 88%, 100% 96%, 6% 100%, 0 92%);
-    transform: skewX(-12deg) scaleX(0.35);
+    transform: skewX(-12deg) scaleX(0.45);
     opacity: 0;
     pointer-events: none;
     transition: opacity 120ms ease-out;
@@ -302,10 +300,18 @@
     pointer-events: none;
     transition: border-color 140ms ease-out, background-color 140ms ease-out;
   }
+  .p3r-action-fg {
+    transition:
+      transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      color 110ms ease-out;
+  }
   .p3r-action-btn:not(:disabled):hover,
   .p3r-action-btn:not(:disabled):focus-visible {
     z-index: 10;
-    transform: scale(1.03);
+  }
+  .p3r-action-btn:not(:disabled):hover .p3r-action-fg,
+  .p3r-action-btn:not(:disabled):focus-visible .p3r-action-fg {
+    transform: scale(1.04);
   }
   .p3r-action-btn:not(:disabled):hover::before,
   .p3r-action-btn:not(:disabled):focus-visible::before,
@@ -326,7 +332,7 @@
   .p3r-action-btn:not(:disabled):focus-visible .p3r-action-wm {
     color: var(--p3r-wm-active, rgba(196, 0, 26, 0.22));
   }
-  .p3r-action-btn:not(:disabled):active {
+  .p3r-action-btn:not(:disabled):active .p3r-action-fg {
     transform: scale(0.98) translate(1px, 2px);
   }
 
