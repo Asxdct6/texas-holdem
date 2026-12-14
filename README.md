@@ -167,17 +167,7 @@ pm2 startup
 
 ## 🔄 GitHub Actions 自动部署（Push 即同步）
 
-仓库已内置 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)。每次向 `main` 分支推送代码后，GitHub Actions 会自动：
-1. 安装依赖并运行 `npm test` 与 `npm run build`（测试与前端打包全部在 GitHub Runner 完成，不消耗低配服务器资源）。
-2. 将构建产物打包并上传至服务器 `/opt/texas-holdem`。
-3. 自动执行 `docker compose -f deploy/docker-compose.prod.yml up -d --build` 重启容器并校验 `/api/health`。
-
-需在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置以下 3 个 Secret：
-- `DEPLOY_HOST`：服务器公网 IP
-- `DEPLOY_USER`：SSH 用户名（如 `root`）
-- `DEPLOY_SSH_KEY`：用于免密登录服务器的 SSH 私钥
-
-可选：再配置 `TLS_SERVER_KEY`、`TLS_SERVER_CERT`、`TLS_CA_CERT` 三个 Secret（见下一节），部署时会校验它们是否配套、是否过期，然后放到服务器 `/opt/texas-holdem/data/tls/`（权限 600，日志里不打印内容），证书有变化时自动重启容器。不配置就不动服务器上已有的证书。
+推送 main 会执行[双机滚动发布](.github/ci/README.md)，仅更新德州。构建任务只生成一个镜像。服务器 2 完成验证后才更新服务器 1。集群由网关管理 HTTPS，部署保留两台的本机证书和数据。
 
 ---
 
@@ -212,16 +202,12 @@ scripts/tls/holdem-ca.sh show                 # 查看指纹和到期时间
 
 **算法**：证书用 ECDSA **P-384** + SHA-384。2026 年 12 月 NSA 的公告把 256 位椭圆曲线（P-256、X25519、Ed25519）列为需要清点替换的对象，根证书推荐 RSA-3072 或 P-384；浏览器目前还不接受后量子签名（ML-DSA）的证书，所以先用 P-384，以后浏览器支持了再换。服务器只接受 TLS 1.3，密钥交换只用后量子混合的 **X25519MLKEM768**（iOS/macOS 26 起的 Safari、新版 Chrome/Edge/Firefox）或 **P-384**（其他设备），不接受单独的 X25519 或 P-256。不支持后量子的旧设备建立连接时会多一次往返（握手时服务器要求它改用 P-384），只影响连接建立那一下。服务器启动时如果发现证书还是 256 位曲线，日志会提醒用新脚本重新生成。
 
-### 2. 把服务器证书交给服务器（二选一）
+### 2. 独立部署时安装证书
 
 `issue` 生成的 `~/holdem-ca/server/` 里有三个文件：`server.key`（服务器私钥）、`server.crt`、`ca.crt`（公开的根证书，安装页提供下载）。
 
-- **走自动部署**：仓库管理员设置三个 Secret，下次部署自动放上去：
-  ```bash
-  gh secret set TLS_SERVER_KEY  < ~/holdem-ca/server/server.key
-  gh secret set TLS_SERVER_CERT < ~/holdem-ca/server/server.crt
-  gh secret set TLS_CA_CERT     < ~/holdem-ca/server/ca.crt
-  ```
+双节点集群请单独维护网关证书。以下步骤适用于独立部署。
+
 - **手动**：复制到服务器的 `/opt/texas-holdem/data/tls/`，再重启容器（`docker compose -f deploy/docker-compose.prod.yml restart`）。
 
 服务器启动时日志会显示 `[TLS] HTTPS 已启用，服务器证书还有 N 天到期`。

@@ -1,16 +1,10 @@
-name: Build and deploy by node
+name: Build and roll out holdem to the pair
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      node:
-        description: 'Target node ID, blank for all configured nodes'
-        type: string
-        required: false
-
 permissions:
   contents: read
 
@@ -21,29 +15,23 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
     runs-on: ubuntu-latest
-
+    timeout-minutes: 25
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-
-      - name: Validate and select nodes
-        id: plan
-        env:
-          DEPLOY_NODES: ${{ vars.DEPLOY_NODES }}
-          HAS_NODE2: ${{ secrets.NODE2_DEPLOY != '' }}
-          TARGET_NODE: ${{ inputs.node }}
-        run: |
-          node --test .github/ci/plan.test.mjs
-          node .github/ci/plan.mjs holdem >> "$GITHUB_OUTPUT"
+          cache: npm
+      - name: Exercise deployment failure paths
+        run: bash .github/ci/test-roll.sh
 
       - name: Install dependencies
         run: npm ci
@@ -54,95 +42,41 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
-      - name: Package once without node credentials
-        run: bash .github/ci/package.sh "$GITHUB_SHA"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: holdem-production
-          path: bundle.tar.gz
-          retention-days: 2
-          compression-level: 0
-          if-no-files-found: error
+      - name: Build once and publish immutable image
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash .github/ci/image.sh holdem
 
   deploy:
     needs: build
-    name: Deploy holdem / ${{ matrix.id }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
-    env:
-      NODE_ID: ${{ matrix.id }}
-      ROLES: ${{ matrix.games }}
-      REVISION: ${{ github.sha }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: holdem-production
-      - name: Connect to selected node
+      - name: Configure both pinned SSH targets
         env:
-          DEPLOY_HOST: ${{ matrix.id == 'primary' && secrets.DEPLOY_HOST || '' }}
-          DEPLOY_USER: ${{ matrix.id == 'primary' && secrets.DEPLOY_USER || '' }}
-          DEPLOY_SSH_KEY: ${{ matrix.id == 'primary' && secrets.DEPLOY_SSH_KEY || '' }}
-          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
-          NODE_CONFIG: ${{ secrets[matrix.config] }}
+          NODE1_DEPLOY: ${{ secrets.NODE1_DEPLOY }}
+          NODE2_DEPLOY: ${{ secrets.NODE2_DEPLOY || secrets.SUCHAN }}
         run: bash .github/ci/ssh.sh
-      - name: Install HTTPS certificate (if configured)
-        if: matrix.id == 'primary'
+      - name: Retrieve the exact tested image by digest
         env:
-          TLS_SERVER_KEY: ${{ secrets.TLS_SERVER_KEY }}
-          TLS_SERVER_CERT: ${{ secrets.TLS_SERVER_CERT }}
-          TLS_CA_CERT: ${{ secrets.TLS_CA_CERT }}
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ needs.build.outputs.ref }}
         run: |
-          if [ -z "$TLS_SERVER_KEY" ] || [ -z "$TLS_SERVER_CERT" ] || [ -z "$TLS_CA_CERT" ]; then
-            echo "TLS secrets not set: leaving the server's certificate as it is."
-            exit 0
-          fi
-          umask 077
-          tls="$RUNNER_TEMP/tls"
-          mkdir -p "$tls"
-          trap 'rm -rf "$tls"' EXIT
-          printf '%s\n' "$TLS_SERVER_KEY" | tr -d '\r' > "$tls/server.key"
-          printf '%s\n' "$TLS_SERVER_CERT" | tr -d '\r' > "$tls/server.crt"
-          printf '%s\n' "$TLS_CA_CERT" | tr -d '\r' > "$tls/ca.crt"
-          openssl verify -CAfile "$tls/ca.crt" "$tls/server.crt" >/dev/null \
-            || { echo "TLS_SERVER_CERT is not signed by TLS_CA_CERT" >&2; exit 1; }
-          openssl x509 -in "$tls/server.crt" -noout -checkend 0 >/dev/null \
-            || { echo "TLS_SERVER_CERT has expired: run scripts/tls/holdem-ca.sh rotate" >&2; exit 1; }
-          [ "$(openssl pkey -in "$tls/server.key" -pubout | sha256sum)" = \
-            "$(openssl x509 -in "$tls/server.crt" -noout -pubkey | sha256sum)" ] \
-            || { echo "TLS_SERVER_KEY does not belong to TLS_SERVER_CERT" >&2; exit 1; }
-          openssl x509 -in "$tls/server.crt" -noout -enddate
-          tar -czf - -C "$tls" server.key server.crt ca.crt |
-            ssh game-target '
-              set -e
-              umask 077
-              dir=/opt/texas-holdem/data/tls
-              incoming=/opt/texas-holdem/.tls-incoming
-              rm -rf "$incoming"
-              mkdir -p "$dir" "$incoming"
-              tar -xzf - -C "$incoming"
-              changed=
-              for f in server.key server.crt ca.crt; do
-                cmp -s "$incoming/$f" "$dir/$f" || changed=1
-              done
-              if [ -n "$changed" ]; then
-                mv -f "$incoming"/server.key "$incoming"/server.crt "$incoming"/ca.crt "$dir"/
-
-                echo "HTTPS certificate updated"
-              else
-                echo "HTTPS certificate unchanged"
-              fi
-              rm -rf "$incoming"
-            '
-
-      - name: Deploy and verify revision, health and game endpoints
-        run: |
-          bash .github/ci/push.sh holdem
-          echo "Verified $NODE_ID · $ROLES · $REVISION" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$REF"
+          id=$(docker image inspect --format '{{.Id}}' "$REF")
+          docker save "$id" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+          echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
+          echo "ARCHIVE=$RUNNER_TEMP/image.tar.gz" >> "$GITHUB_ENV"
+      - name: Roll out holdem to N2 then N1 with rollback
+        run: bash .github/ci/roll.sh holdem
