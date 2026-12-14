@@ -40,6 +40,7 @@ export interface PublicUser {
 }
 
 interface UserRecord extends Omit<PublicUser, "isShared"> {
+  hallSubject?: string;
   shared?: boolean;
   passwordHash: string;
   createdAt: number;
@@ -429,6 +430,24 @@ export class AuthService {
     return this.startSession(user);
   }
 
+  /** Never match by display name or inherit an existing web account's permissions. */
+  hallLogin(subject: string, display: string): SignedIn {
+    let user = this.data.users.find(u => u.hallSubject === subject);
+    if (!user) {
+      if (!this.data.users.some(u => u.isAdmin && !u.disabled))
+        throw new AuthError("SETUP", "请先初始化德扑管理员", 503);
+      const base = [...cleanName(display)].slice(0, 10).join("") || "玩家";
+      let name = "厅·" + base;
+      while (this.userByName(name)) name = "厅·" + base + randomUUID().slice(0,4);
+      user = { id: randomUUID(), name, passwordHash: "", hallSubject: subject,
+        isAdmin: false, createdAt: this.now() };
+      this.data.users.push(user);
+    }
+    if (user.disabled || user.isAdmin || user.shared)
+      throw new AuthError("DISABLED", "该档案无法通过大厅登录", 403);
+    return this.startSession(user);
+  }
+
   async login(rawName: unknown, password: unknown, ip: string): Promise<SignedIn> {
     const name = cleanName(rawName);
     const user = name ? this.userByName(name) : undefined;
@@ -532,6 +551,7 @@ export class AuthService {
     this.requireAdmin(by);
     const user = this.userById(userId);
     if (!user) throw new AuthError("NOT_FOUND", "找不到这个成员", 404);
+    if (user.hallSubject) throw new AuthError("HALL", "大厅账号请在大厅重置密码");
     if (user.shared) throw new AuthError("SHARED", "公共账号由管理员直接改密码");
     if (user.disabled) throw new AuthError("DISABLED", "先恢复这个账号，再重设密码");
     // Only the newest reset link works.
@@ -555,6 +575,7 @@ export class AuthService {
     if (!user) throw new AuthError("NOT_FOUND", "找不到这个成员", 404);
     const disabled = typeof patch.disabled === "boolean" ? patch.disabled : Boolean(user.disabled);
     const isAdmin = typeof patch.isAdmin === "boolean" ? patch.isAdmin : user.isAdmin;
+    if (user.hallSubject && isAdmin) throw new AuthError("HALL", "大厅档案仅用于游戏");
     if (user.shared && isAdmin) throw new AuthError("SHARED", "公共账号不能当管理员");
     if (user.id === by.id && (disabled || !isAdmin)) {
       throw new AuthError("SELF", "不能停用自己或取消自己的管理员身份，请让另一位管理员操作");
@@ -623,7 +644,7 @@ export class AuthService {
       userId: user.id,
       createdAt: now,
       lastSeenAt: now,
-      expiresAt: now + SESSION_TTL_MS,
+      expiresAt: now + (user.hallSubject ? 8 * 3600000 : SESSION_TTL_MS),
     });
     user.lastSeenAt = now;
     this.persist();

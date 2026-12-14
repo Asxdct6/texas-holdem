@@ -11,6 +11,7 @@ services:
       - ../data:/app/data
     environment:
       - NODE_ENV=production
+      - HALL_SSO_KEY=${HALL_SSO_KEY:-}
       - PORT=3000
       - HOST=0.0.0.0
       - DATA_DIR=/app/data

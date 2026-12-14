@@ -1,3 +1,4 @@
+import { consumeTicket } from "./hall.js";
 import type { IncomingMessage } from "node:http";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server, Socket } from "socket.io";
@@ -125,6 +126,14 @@ export function authRoutes(auth: AuthService | undefined, opts: AuthRoutesOption
   };
   const signIn = (req: Request, res: Response, token: string) =>
     res.append("Set-Cookie", sessionCookie(req, token));
+
+  router.post("/hall/exchange", wrap(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const { subject, name } = consumeTicket(req.body?.ticket);
+    const { user, token } = auth.hallLogin(subject, name);
+    signIn(req, res, token);
+    return { user };
+  }));
 
   router.get("/auth/me", (req, res) => {
     const a = current(req, res);

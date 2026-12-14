@@ -127,6 +127,13 @@ jobs:
             # A new certificate is read at startup: restart even when the image did not change.
             recreate=
             if [ -f .tls-changed ]; then recreate=--force-recreate; rm -f .tls-changed; fi
+            # Bootstrap once on the shared host. Do not overwrite an existing key.
+            if [ ! -e /opt/game-hall.key ]; then
+              (umask 077 && set -C && openssl rand -hex 32 > /opt/game-hall.key)
+            fi
+            HALL_SSO_KEY=$(cat /opt/game-hall.key)
+            printf "%s" "$HALL_SSO_KEY" | grep -Eq "^[a-fA-F0-9]{64}$" || exit 1
+            export HALL_SSO_KEY
             docker compose -f deploy/docker-compose.prod.yml up -d --build $recreate
             docker image prune -f >/dev/null 2>&1 || true
             sleep 2
