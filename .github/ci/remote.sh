@@ -17,10 +17,18 @@ else
   path=/api/health
   tls_file=$root/data/tls/server.crt
 fi
+# Gateways relay both games to the same authority. Never start a second game here.
+if [[ -f "$HOME/hall/runtime/upstream.crt" ]]; then
+  test "$(docker inspect -f '{{.State.Running}}' hall-gateway)" = true
+  curl -kfSs --max-time 8 "https://127.0.0.1:$port$path" >/dev/null
+  echo "Relay healthy, skipping local game deployment"
+  exit 0
+fi
 mkdir -p "$root"
 exec 9>"$root/.deploy.lock"
 flock -w 90 9
 cd "$root"
+if [[ -f deploy/hall.yml ]]; then port=1$port; fi
 # Check the old instance before changing any deployment files.
 check_idle() {
 if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || true)" == true ]]; then
@@ -53,6 +61,7 @@ else
   export HALL_SSO_KEY=''
 fi
 compose+=(-f deploy/docker-compose.prod.yml)
+if [[ -f deploy/hall.yml ]]; then compose+=(-f deploy/hall.yml); fi
 "${compose[@]}" build "$name_service"
 check_idle
 "${compose[@]}" up -d --no-build --force-recreate "$name_service"
