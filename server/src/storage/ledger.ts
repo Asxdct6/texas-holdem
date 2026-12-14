@@ -135,6 +135,13 @@ export class RoomLedgerStore {
     };
   }
 
+  public snapshot(code:string) { return this.cache.get(code); }
+
+  public restore(code:string, rows:LedgerEntry[]) {
+    this.cache.set(code,rows);
+    this.scheduleFlush(code,rows);
+  }
+
   public async flushAll(): Promise<void> {
     await Promise.allSettled(this.writeQueue.values());
   }

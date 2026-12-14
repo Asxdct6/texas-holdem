@@ -106,6 +106,7 @@ function seatOwner(socket: Socket): PublicUser | undefined {
 }
 
 export interface RoomManagerOptions {
+  noDefault?: boolean;
   /** Fixed bot "thinking" delay (tests). Defaults to 500–850ms. */
   botDelayMs?: number;
   /**
@@ -197,7 +198,7 @@ export class RoomManager {
     );
     this.cleanupInterval.unref();
     if (options.store) this.restoreRooms(options.store);
-    this.ensureDefaultRoom();
+    if (!options.noDefault) this.ensureDefaultRoom();
   }
 
   public destroy(): void {
@@ -1448,7 +1449,7 @@ export class RoomManager {
   }
 
   public listRooms(): RoomListItem[] {
-    const items: RoomListItem[] = [];
+    const items: RoomListItem[] = [...this.remoteRows()];
     for (const ctx of this.rooms.values()) {
       const players = ctx.table.getOrderedPlayers().filter((p) => !p.leaving);
       const humanCount = players.filter((p) => !p.isBot).length;
@@ -1585,7 +1586,13 @@ export class RoomManager {
   private restoreRooms(store: RoomStore): void {
     const saved = store.load();
     if (!saved) return;
-    for (const r of saved.rooms) {
+    this.loadSnapshots(saved.rooms);
+    const downSec = saved.savedAt ? Math.round((Date.now() - saved.savedAt) / 1000) : "?";
+    console.log(`[RoomManager] restored ${this.rooms.size} room(s), saved ${downSec}s ago`);
+  }
+
+  private loadSnapshots(rows: RoomSnapshot[]) {
+    for (const r of rows) {
       this.safely("restoreRoom", () => {
         const code = r.table.roomCode;
         const table = PokerTable.fromSnapshot(r.table, this.tableHooks(code));
@@ -1606,8 +1613,7 @@ export class RoomManager {
         this.syncTimersAfterStateChange(ctx);
       });
     }
-    const downSec = saved.savedAt ? Math.round((Date.now() - saved.savedAt) / 1000) : "?";
-    console.log(`[RoomManager] restored ${this.rooms.size} room(s), saved ${downSec}s ago`);
+
   }
 
   private pruneIdleRooms(): void {
@@ -1636,16 +1642,36 @@ export class RoomManager {
     }
   }
 
+  shard = "";
+  reserved = new Set<string>();
+  remoteRows: () => RoomListItem[] = () => [];
+
+  public checkpoint() {
+    return this.snapshotRooms().map(row => ({
+      ...row, code: row.table.roomCode, ledger: this.ledger.snapshot(row.table.roomCode)
+    }));
+  }
+
+  public recover(rows: ReturnType<RoomManager["checkpoint"]>) {
+    for (const row of rows) {
+      if (this.rooms.has(row.code) || row.code !== row.table.roomCode) throw Error("Duplicate room");
+      if (row.ledger) this.ledger.restore(row.code,row.ledger);
+    }
+    this.loadSnapshots(rows);
+    this.ensureDefaultRoom();
+    if (rows.some(row => !this.rooms.has(row.code))) throw Error("Incomplete recovery");
+  }
+
   private generateRoomCode(): string {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     for (let attempt = 0; attempt < 20; attempt++) {
-      let code = "";
-      for (let i = 0; i < 6; i++) {
+      let code = this.shard;
+      for (let i = code.length; i < 6; i++) {
         code += chars[Math.floor(Math.random() * chars.length)];
       }
-      if (!this.rooms.has(code)) return code;
+      if (!this.rooms.has(code) && !this.reserved.has(code)) return code;
     }
-    return randomBytes(3).toString("hex").toUpperCase();
+    throw new Error("Room code space exhausted");
   }
 }
 

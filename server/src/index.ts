@@ -1,3 +1,4 @@
+import { worker, hasCheckpoint, startFarm, transport } from './farm.js';
 import http from "node:http";
 import type net from "node:net";
 import path from "node:path";
@@ -166,20 +167,29 @@ export async function createAppServer(
     installLatencySimulation(io, simulateLatency);
   }
 
-  const roomManager = new RoomManager(io, ledger, {
+  const link=transport();
+  if (worker && seasons) {
+    const hand = seasons.recordHand.bind(seasons), match = seasons.recordMatch.bind(seasons);
+    const demo = demos.addDemo.bind(demos);
+    seasons.recordHand = value => { hand(value); if(value)link.journal.push(["hand",value]); };
+    seasons.recordMatch = value => { match(value); link.journal.push(["match",value]); };
+    demos.addDemo = value => { demo(value); link.journal.push(["demo",value]); };
+  }
+  const roomManager = new RoomManager(worker ? link as unknown as Server : io, ledger, {
+    noDefault: worker || hasCheckpoint(dataDir),
     botDelayMs: options?.botDelayMs,
     turnGraceMs: options?.turnGraceMs,
     preActionDelayMs: options?.preActionDelayMs,
     nextHandDelayMs: options?.nextHandDelayMs,
     llmDecider: options?.llmDecider,
     llmTimeoutMs: options?.llmTimeoutMs,
-    store: options?.persistRooms === false ? undefined : new RoomStore(dataDir),
+    store: worker || hasCheckpoint(dataDir) || options?.persistRooms === false ? undefined : new RoomStore(dataDir),
     demos,
     guestName: auth ? (raw) => auth.guestName(raw) : undefined,
     seasons,
   });
   if (auth) installSocketAuth(io, auth);
-  io.on("connection", (socket) => {
+  const stats=startFarm("holdem",io,dataDir,roomManager,(socket) => {
     // A connection restored by Socket.IO recovery skips the auth middleware: make sure the
     // session it was opened with still exists (not logged out or disabled meanwhile).
     if (auth && socket.recovered && !auth.isSessionActive(socket.data.sessionId)) {
@@ -193,16 +203,20 @@ export async function createAppServer(
       if (typeof cb === "function") cb({ t: Date.now(), lag: loopLagMs() });
     });
     roomManager.registerSocket(socket);
+  },link,([type,value])=>{
+    if(type==="hand")seasons?.recordHand(value);
+    if(type==="match")seasons?.recordMatch(value);
+    if(type==="demo")demos.addDemo(value);
   });
 
   const health: express.RequestHandler = (_req, res) => {
     res.json({
       ok: true,
-      rooms: roomManager.getRoomCount(),
+      rooms: roomManager.getRoomCount() + (stats().remoteRooms ?? 0), cluster:stats(),
       uptimeSec: Math.round(process.uptime()),
       memMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
       loopLagMs: loopLagMs(),
-      players: io.engine.clientsCount,
+      players: io.sockets.sockets.size,
     });
   };
   app.get("/api/health", health);
@@ -263,7 +277,7 @@ export async function createAppServer(
     });
   }
 
-  if (auth) {
+  if (auth && !worker) {
     const first = auth.bootstrap();
     if (first) {
       console.log(
@@ -370,6 +384,7 @@ const isMain =
 if (isMain) {
   createAppServer()
     .then(({ server, io, roomManager, ledger, auth, tls, seasons }) => {
+      if(worker)return;
       server.listen(PORT, HOST, () => {
         console.log(
           `[Holdem Server] listening on ${tls ? "https" : "http"}://${HOST}:${PORT} (NODE_ENV=${process.env.NODE_ENV ?? "development"})`,
