@@ -1,17 +1,28 @@
-name: Auto Deploy to Server
+name: Build and deploy by node
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      node:
+        description: 'Target node ID, blank for all configured nodes'
+        type: string
+        required: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 jobs:
-  test-build-deploy:
+  build:
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     runs-on: ubuntu-latest
 
     steps:
@@ -24,6 +35,16 @@ jobs:
           node-version: "22"
           cache: "npm"
 
+      - name: Validate and select nodes
+        id: plan
+        env:
+          DEPLOY_NODES: ${{ vars.DEPLOY_NODES }}
+          HAS_NODE2: ${{ secrets.NODE2_DEPLOY != '' }}
+          TARGET_NODE: ${{ inputs.node }}
+        run: |
+          node --test .github/ci/plan.test.mjs
+          node .github/ci/plan.mjs holdem >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: npm ci
 
@@ -33,40 +54,48 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
-      - name: Package deployment bundle
-        run: |
-          tar -czf holdem-deploy.tar.gz \
-            package.json \
-            shared/package.json shared/dist \
-            server/package.json server/dist \
-            client/package.json client/dist \
-            deploy/Dockerfile.prod deploy/docker-compose.prod.yml
+      - name: Package once without node credentials
+        run: bash .github/ci/package.sh "$GITHUB_SHA"
 
-      - name: Setup SSH key
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdem-production
+          path: bundle.tar.gz
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    name: Deploy holdem / ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    env:
+      NODE_ID: ${{ matrix.id }}
+      ROLES: ${{ matrix.games }}
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: holdem-production
+      - name: Connect to selected node
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-
-      - name: Upload bundle to server
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          scp -i ~/.ssh/deploy_key holdem-deploy.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/holdem-deploy.tar.gz"
-
-      # Optional: with the three TLS_* secrets set, the server speaks HTTPS on the same port
-      # (see README "HTTPS 与账号"). Without them the certificate files on the server are left alone.
-      # Nothing here prints the files; they go over ssh's stdin, never through a temp file.
+          DEPLOY_HOST: ${{ matrix.id == 'primary' && secrets.DEPLOY_HOST || '' }}
+          DEPLOY_USER: ${{ matrix.id == 'primary' && secrets.DEPLOY_USER || '' }}
+          DEPLOY_SSH_KEY: ${{ matrix.id == 'primary' && secrets.DEPLOY_SSH_KEY || '' }}
+          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          NODE_CONFIG: ${{ secrets[matrix.config] }}
+        run: bash .github/ci/ssh.sh
       - name: Install HTTPS certificate (if configured)
+        if: matrix.id == 'primary'
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           TLS_SERVER_KEY: ${{ secrets.TLS_SERVER_KEY }}
           TLS_SERVER_CERT: ${{ secrets.TLS_SERVER_CERT }}
           TLS_CA_CERT: ${{ secrets.TLS_CA_CERT }}
@@ -91,7 +120,7 @@ jobs:
             || { echo "TLS_SERVER_KEY does not belong to TLS_SERVER_CERT" >&2; exit 1; }
           openssl x509 -in "$tls/server.crt" -noout -enddate
           tar -czf - -C "$tls" server.key server.crt ca.crt |
-            ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
+            ssh game-target '
               set -e
               umask 077
               dir=/opt/texas-holdem/data/tls
@@ -105,7 +134,7 @@ jobs:
               done
               if [ -n "$changed" ]; then
                 mv -f "$incoming"/server.key "$incoming"/server.crt "$incoming"/ca.crt "$dir"/
-                touch /opt/texas-holdem/.tls-changed
+
                 echo "HTTPS certificate updated"
               else
                 echo "HTTPS certificate unchanged"
@@ -113,33 +142,7 @@ jobs:
               rm -rf "$incoming"
             '
 
-      - name: Deploy & verify container
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      - name: Deploy and verify revision, health and game endpoints
         run: |
-          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
-            set -e
-            mkdir -p /opt/texas-holdem/data
-            tar -xzf /tmp/holdem-deploy.tar.gz -C /opt/texas-holdem
-            rm -f /tmp/holdem-deploy.tar.gz
-            cd /opt/texas-holdem
-            # A new certificate is read at startup: restart even when the image did not change.
-            recreate=
-            if [ -f .tls-changed ]; then recreate=--force-recreate; rm -f .tls-changed; fi
-            # Bootstrap once on the shared host. Do not overwrite an existing key.
-            if [ ! -e /opt/game-hall.key ]; then
-              (umask 077 && set -C && openssl rand -hex 32 > /opt/game-hall.key)
-            fi
-            HALL_SSO_KEY=$(cat /opt/game-hall.key)
-            printf "%s" "$HALL_SSO_KEY" | grep -Eq "^[a-fA-F0-9]{64}$" || exit 1
-            export HALL_SSO_KEY
-            docker compose -f deploy/docker-compose.prod.yml up -d --build $recreate
-            docker image prune -f >/dev/null 2>&1 || true
-            sleep 2
-            # Plain HTTP keeps answering /api/health; with a certificate, check HTTPS too (the
-            # certificate names the public IP, not 127.0.0.1, hence -k).
-            curl -fsS http://127.0.0.1:3000/api/health
-            echo
-            if [ -f data/tls/server.crt ]; then curl -kfsS https://127.0.0.1:3000/api/health; echo; fi
-          '
+          bash .github/ci/push.sh holdem
+          echo "Verified $NODE_ID · $ROLES · $REVISION" >> "$GITHUB_STEP_SUMMARY"
