@@ -1,3 +1,4 @@
+import { checkDesktop,guardDesktop } from './clientPolicy.js';
 import { worker, hasCheckpoint, startFarm, transport } from './farm.js';
 import http from "node:http";
 import type net from "node:net";
@@ -104,6 +105,11 @@ export async function createAppServer(
   const dataDir = resolveDataDir(options?.dataDir);
   const app = express();
   app.disable("x-powered-by");
+  app.use(['/api/auth/login','/api/auth/register','/api/hall/exchange'],(req,res,next)=>{
+    const issue=checkDesktop(req.headers);
+    if(issue){res.status(issue.code==='UPDATE_REQUIRED'?426:503).json(issue);return}
+    next();
+  });
   app.use(compression());
   app.use(express.json({ limit: "64kb" }));
 
@@ -146,7 +152,7 @@ export async function createAppServer(
     connectTimeout: 45000,
     connectionStateRecovery: {
       maxDisconnectionDuration: 2 * 60 * 1000,
-      skipMiddlewares: true,
+      skipMiddlewares: process.env.NODE_ENV!=='production' && !(process.env.HALL_CLIENT_MANIFEST||process.env.HALL_CLIENT_VERSION),
     },
     // Compress table updates. A room:state is 3-5 KB of JSON (3-4 TCP packets), but each one is
     // nearly the previous one again; with the compression window kept between messages it comes
@@ -188,6 +194,7 @@ export async function createAppServer(
     guestName: auth ? (raw) => auth.guestName(raw) : undefined,
     seasons,
   });
+  guardDesktop(io.of('/'),code=>roomManager.inProgress(code));
   if (auth) installSocketAuth(io, auth);
   const stats=startFarm("holdem",io,dataDir,roomManager,(socket) => {
     // A connection restored by Socket.IO recovery skips the auth middleware: make sure the

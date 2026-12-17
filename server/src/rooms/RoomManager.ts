@@ -167,6 +167,12 @@ const SAVE_THROTTLE_MS = 1000;
 type Ack = (res: unknown) => void;
 
 export class RoomManager {
+  remotePlaying = (_code:string) => false;
+  inProgress(code:string){
+    const phase=this.rooms.get(code)?.table.phase;
+    return phase ? phase==='playing'||phase==='paused' : this.remotePlaying(code);
+  }
+
   private rooms: Map<string, RoomContext> = new Map();
   private socketMeta: Map<string, { roomCode: string; playerId: string }> =
     new Map();
@@ -949,6 +955,8 @@ export class RoomManager {
     if (!account) return;
     let found: { ctx: RoomContext; player: InternalPlayer } | undefined;
     for (const ctx of this.rooms.values()) {
+      const code=ctx.table.roomCode;
+      if(socket.data?.blockedMatches?.includes(code)||(socket.data?.resumeOnly && socket.data.resumeOnly!==code))continue;
       const player = ctx.table.getOrderedPlayers().find((p) => p.userId === account.id && !p.leaving);
       if (!player || player.connected || ctx.playerSockets.has(player.playerId)) continue;
       if (!found || ctx.lastActivityAt > found.ctx.lastActivityAt) found = { ctx, player };
