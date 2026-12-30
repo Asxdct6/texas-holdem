@@ -41,11 +41,11 @@ function VolumeIcon({ s }: { s: SoundSettings }) {
   return <Icon className="h-4 w-4" />;
 }
 
-/** Mute toggle + volume slider, in the ⋯ menu. */
-export function VolumeSlider({ s }: { s: SoundSettings }) {
+/** Mute toggle + volume slider, in the ⋯ menu; `bare`, without the figure, among the column's keys. */
+export function VolumeSlider({ s, bare = false }: { s: SoundSettings; bare?: boolean }) {
   const pct = Math.round((s.muted ? 0 : s.volume) * 100);
   return (
-    <div className="flex items-center gap-2.5">
+    <div className={`flex items-center ${bare ? "gap-1 pr-1" : "gap-2.5"}`}>
       <button
         type="button"
         onClick={s.toggleMute}
@@ -62,11 +62,13 @@ export function VolumeSlider({ s }: { s: SoundSettings }) {
         step={5}
         value={pct}
         onChange={(e) => s.setVolume(Number(e.target.value) / 100)}
+        // Dragged, it does not keep the focus: ↑ and ↓ go on changing the bet.
+        onPointerUp={(e) => e.currentTarget.blur()}
         aria-label="音量"
         style={{ "--fill": `${pct}%` } as CSSProperties}
         className="range min-w-0 flex-1 cursor-pointer"
       />
-      <span className="w-9 text-right text-xs tabular-nums text-muted">{pct}%</span>
+      {!bare && <span className="w-9 text-right text-xs tabular-nums text-muted">{pct}%</span>}
     </div>
   );
 }

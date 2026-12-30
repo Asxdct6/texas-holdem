@@ -36,10 +36,10 @@ import {
   Square,
   Trash2,
   Trophy,
+  Users,
   Wifi,
   WifiOff,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import type {
   ActionType,
@@ -75,6 +75,7 @@ import { LedgerModal } from "./LedgerModal";
 import { LlmAgentsModal } from "./LlmAgentsModal";
 import { MatchSettlementModal } from "./MatchSettlementModal";
 import { NetBadge } from "./NetPanel";
+import { Key, Pad, type MenuItem } from "./Pad";
 import { ReplayModal } from "./ReplayModal";
 import { SettingsModal } from "./SettingsModal";
 import {
@@ -272,6 +273,8 @@ function useMedia(query: string): boolean {
 
 /** "0": the felt stays classic green instead of following the chip leader's colour. */
 const FELT_FOLLOW_KEY = "holdem_felt_follow_v1";
+/** Two lines of the log: with less room than that in the column, it opens over the table. */
+const LOG_MIN_HEIGHT = 64;
 const PANEL_MODE_KEY = "holdem_panel_mode_v1";
 const PANEL_FLOAT_POS_KEY = "holdem_panel_float_pos_v1";
 /** The floating panel's width (px), set by dragging its left edge. */
@@ -346,14 +349,6 @@ const PRE_ACTION_LABELS: Record<PreAction["kind"], string> = {
   call: "跟注",
   call_any: "跟任何注",
 };
-
-interface MenuItem {
-  key: string;
-  icon: LucideIcon;
-  label: string;
-  run: () => unknown;
-  danger?: boolean;
-}
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -580,7 +575,9 @@ export function PokerTableView({
   const [demosList, setDemosList] = useState<HandDemoSummary[]>([]);
   const [demosLoading, setDemosLoading] = useState(false);
   const [dismissedMatchAt, setDismissedMatchAt] = useState<number | null>(null);
-  const [confirmAction, setConfirmAction] = useState<"stop_settle" | "reset_chips" | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    "stop_settle" | "reset_chips" | "clear_bots" | "leave" | null
+  >(null);
   const lastCelebratedMatchAt = useRef<number | null>(null);
   // null until the player picks one: the default then follows the screen (see effectiveMode).
   const [panelMode, setPanelMode] = useState<PanelMode | null>(() => {
@@ -613,9 +610,19 @@ export function PokerTableView({
    * action panel on the other side too, only a wide screen has room for both.
    */
   const sideColumn = columnFits && (xlScreen || effectiveMode !== "right");
-  /** The open log goes where the column is empty; in a low window, over the right side of the table. */
-  const highWindow = useMedia("(min-height: 760px)");
-  const logInColumn = sideColumn && highWindow;
+  /** The log is always there in what the column has left over; with too little of that, it opens over the table. */
+  const logSpaceRef = useRef<HTMLDivElement>(null);
+  const [logFits, setLogFits] = useState(false);
+  useLayoutEffect(() => {
+    const space = logSpaceRef.current;
+    if (!space) return;
+    const measure = () => setLogFits(space.clientHeight >= LOG_MIN_HEIGHT);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(space);
+    return () => ro.disconnect();
+  }, [sideColumn]);
+  const logInColumn = sideColumn && logFits;
   const [floatOffset, setFloatOffset] = useState<{ x: number; y: number }>(() => {
     try {
       const raw = localStorage.getItem(PANEL_FLOAT_POS_KEY);
@@ -1164,14 +1171,6 @@ export function PokerTableView({
     } catch {
       // ignore
     }
-  };
-
-  const handleStopClick = () => {
-    setConfirmAction("stop_settle");
-  };
-
-  const handleResetClick = () => {
-    setConfirmAction("reset_chips");
   };
 
   useEffect(() => {
@@ -2128,99 +2127,179 @@ export function PokerTableView({
     </footer>
   );
 
-  /** The ⋯ menu, in groups. */
-  const menuGroups = (
-    [
-      [
-        me && {
-          key: "away",
-          icon: Coffee,
-          label: isAway ? "回到游戏" : "暂离游戏",
-          run: () => onSetAway(!isAway),
+  const paused = state.phase === "paused";
+  /** In the column these are a single click, among others: they ask first. */
+  const askFirst = (action: "clear_bots" | "leave", run: () => void) => () =>
+    sideColumn && me ? setConfirmAction(action) : run();
+  const botItems: MenuItem[] = [
+    {
+      key: "bot",
+      icon: Bot,
+      label: "添加 1 个 Bot",
+      short: "加 Bot",
+      run: () => onAddBots(1),
+      off: emptySeatCount < 1 && "没有空位了",
+    },
+    {
+      key: "fill",
+      icon: sideColumn ? Users : Bot, // as a key it is next to 加 Bot
+      label: `用 Bot 填满（${emptySeatCount}）`,
+      short: "填满",
+      run: () => onAddBots(emptySeatCount),
+      off: emptySeatCount < 2 && (emptySeatCount ? "只剩 1 个空位，点「加 Bot」就行" : "没有空位了"),
+    },
+    {
+      key: "llm",
+      icon: Sparkles,
+      label: "添加 API 玩家（大模型）",
+      short: "加 AI",
+      run: () => setShowLlmModal(true),
+    },
+    {
+      key: "clear",
+      icon: Trash2,
+      label: "清空所有 Bot / AI",
+      short: "清空",
+      run: askFirst("clear_bots", onRemoveBots),
+      off: hasBots ? !canModifyBetweenHands && "这一局结束后才能清空 Bot / AI" : "现在没有 Bot / AI",
+    },
+  ];
+  const matchItems: MenuItem[] = [
+    {
+      key: "pause",
+      icon: paused ? Play : Pause,
+      label: paused ? "恢复自动下一局" : "暂停自动开局",
+      short: paused ? "恢复开局" : "暂停开局",
+      run: () => onSetPaused(!paused),
+      off: state.handNumber < 1 && "开局以后才能暂停",
+    },
+    { key: "settings", icon: Settings, label: "房间设置", short: "房间设置", run: () => setShowSettings(true) },
+    state.matchResult
+      ? {
+          key: "reset",
+          icon: Flag,
+          label: "重置筹码 · 开始新一场",
+          short: "开新一场",
+          run: () => setConfirmAction("reset_chips"),
+        }
+      : {
+          key: "stop",
+          icon: Square,
+          label: "停止游戏（弹出结算）",
+          short: "停止游戏",
+          run: () => setConfirmAction("stop_settle"),
+          danger: true,
+          off: state.handNumber < 1 && state.phase === "lobby" && "游戏还没开始",
         },
-        foldHeader &&
-          canRebuyNow && {
-            key: "rebuy",
-            icon: Plus,
-            label: `补码 +${state.config.startingChips}`,
-            run: () => onRebuy(state.config.startingChips),
+  ];
+  const recordItems: MenuItem[] = [
+    { key: "ledger", icon: History, label: "战绩流水", short: "战绩", run: handleOpenLedger },
+    { key: "replays", icon: Film, label: "Demo 回放", short: "回放", run: handleOpenReplays },
+    ...(logInColumn
+      ? []
+      : [
+          {
+            key: "logs",
+            icon: ScrollText,
+            label: showLogs ? "关闭牌局日志" : "牌局日志",
+            short: "日志",
+            run: () => setShowLogs((v) => !v),
+            on: showLogs,
           },
-      ],
-      [
-        isHost &&
-          emptySeatCount > 0 && { key: "bot", icon: Bot, label: "添加 1 个 Bot", run: () => onAddBots(1) },
-        isHost &&
-          emptySeatCount > 1 && {
-            key: "fill",
-            icon: Bot,
-            label: `用 Bot 填满（${emptySeatCount}）`,
-            run: () => onAddBots(emptySeatCount),
-          },
-        isHost && {
-          key: "llm",
-          icon: Sparkles,
-          label: "添加 API 玩家（大模型）",
-          run: () => setShowLlmModal(true),
-        },
-        isHost &&
-          hasBots &&
-          canModifyBetweenHands && { key: "clear", icon: Trash2, label: "清空所有 Bot / AI", run: onRemoveBots },
-      ],
-      [
-        isHost &&
-          state.handNumber > 0 && {
-            key: "pause",
-            icon: state.phase === "paused" ? Play : Pause,
-            label: state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局",
-            run: () => onSetPaused(state.phase !== "paused"),
-          },
-        isHost && { key: "settings", icon: Settings, label: "房间设置", run: () => setShowSettings(true) },
-        isHost &&
-          Boolean(state.matchResult) && {
-            key: "reset",
-            icon: Flag,
-            label: "重置筹码 · 开始新一场",
-            run: handleResetClick,
-          },
-        isHost &&
-          (state.handNumber > 0 || state.phase !== "lobby") &&
-          !state.matchResult && {
-            key: "stop",
-            icon: Square,
-            label: "停止游戏（弹出结算）",
-            run: handleStopClick,
-            danger: true,
-          },
-      ],
-      [
-        { key: "ledger", icon: History, label: "战绩流水", run: handleOpenLedger },
-        { key: "replays", icon: Film, label: "Demo 回放", run: handleOpenReplays },
-        {
-          key: "logs",
-          icon: ScrollText,
-          label: showLogs ? "关闭牌局日志" : "牌局日志",
-          run: () => setShowLogs((v) => !v),
-        },
-        onOpenSeason && { key: "season", icon: Trophy, label: "赛季排行榜", run: onOpenSeason },
-      ],
-      [
-        {
-          key: "deck",
-          icon: Palette,
-          label: fourColor ? "改用双色牌" : "改用四色牌",
-          run: toggleFourColor,
-        },
-        {
-          key: "felt",
-          icon: PaintBucket,
-          label: feltFollow ? "桌布固定为经典绿" : "桌布跟随筹码领先者",
-          run: toggleFeltFollow,
-        },
-      ],
-      [{ key: "leave", icon: LogOut, label: "离开房间", run: onLeave, danger: true }],
-    ] as Array<Array<MenuItem | false | undefined>>
-  )
-    .map((group) => group.filter((item): item is MenuItem => Boolean(item)))
+        ]),
+    ...(onOpenSeason
+      ? [{ key: "season", icon: Trophy, label: "赛季排行榜", short: "赛季", run: onOpenSeason }]
+      : []),
+  ];
+  const lookItems: MenuItem[] = [
+    {
+      key: "deck",
+      icon: Palette,
+      label: fourColor ? "改用双色牌" : "改用四色牌",
+      short: "四色牌",
+      run: toggleFourColor,
+      on: fourColor,
+    },
+    {
+      key: "felt",
+      icon: PaintBucket,
+      label: feltFollow ? "桌布固定为经典绿" : "桌布跟随筹码领先者",
+      short: "桌布",
+      run: toggleFeltFollow,
+      on: feltFollow,
+    },
+  ];
+  const awayItem: MenuItem = {
+    key: "away",
+    icon: Coffee,
+    label: isAway ? "回到游戏" : "暂离游戏",
+    short: isAway ? "回来" : "暂离",
+    run: () => onSetAway(!isAway),
+  };
+  const emoteItem: MenuItem = {
+    key: "emotes",
+    icon: Smile,
+    label: "表情与互动",
+    short: "表情",
+    run: () => (emoteOpen ? setEmoteOpen(false) : openEmotes()),
+  };
+  const rebuyItem: MenuItem = {
+    key: "rebuy",
+    icon: Plus,
+    label: `补码 +${state.config.startingChips}`,
+    short: "补码",
+    run: () => onRebuy(state.config.startingChips),
+    off: !canRebuyNow && "这一局结束或弃牌后才能补码",
+  };
+  const leaveItem: MenuItem = {
+    key: "leave",
+    icon: LogOut,
+    label: "离开房间",
+    short: "离开",
+    run: askFirst("leave", onLeave),
+    danger: true,
+  };
+  const confirm =
+    confirmAction &&
+    {
+      stop_settle: {
+        title: "停止游戏并生成结算",
+        text: "确定要停止当前游戏并为全员弹出结算面板吗？若牌局正在进行中将退回本局已下注筹码（可在结算面板再点「重置筹码 · 开始新一场」）。",
+        yes: "停止并结算",
+        run: onEndMatch,
+      },
+      reset_chips: {
+        title: "重置筹码并回到准备状态",
+        text: `确定要将全员筹码重置为 ${state.config.startingChips} 并回到初始准备状态吗？`,
+        yes: "重置筹码",
+        run: onStopGame,
+      },
+      clear_bots: {
+        title: "清空所有 Bot / AI",
+        text: `房间里的 ${state.players.filter((p) => p.isBot).length} 个 Bot / AI 都会离开。`,
+        yes: "清空",
+        run: onRemoveBots,
+      },
+      leave: {
+        title: "离开房间",
+        text: `座位和筹码都不会保留${
+          me?.status === "playing" && !canModifyBetweenHands ? "，正在进行的这一局算弃牌" : ""
+        }。只是想歇一会儿的话，点「暂离」就行。`,
+        yes: "离开",
+        run: onLeave,
+      },
+    }[confirmAction];
+
+  /** Phones and small windows: the ⋯ menu, in groups. Computers have it all in the column. */
+  const menuGroups = [
+    [...(me ? [awayItem] : []), ...(foldHeader ? [rebuyItem] : [])],
+    isHost ? botItems : [],
+    isHost ? matchItems : [],
+    recordItems,
+    lookItems,
+    [leaveItem],
+  ]
+    .map((group) => group.filter((item) => !item.off))
     .filter((group) => group.length > 0);
 
   const emotePickerProps = {
@@ -2245,9 +2324,7 @@ export function PokerTableView({
   const menuEl = menuOpen && (
     <div
       data-pop="menu"
-      className={`panel fx-fade-up absolute z-50 max-h-[80dvh] w-60 space-y-2 overflow-y-auto p-2 ${
-        sideColumn ? "bottom-3 left-full ml-3" : "right-2 top-full mt-2 sm:right-5"
-      }`}
+      className="panel fx-fade-up absolute right-2 top-full z-50 mt-2 max-h-[80dvh] w-60 space-y-2 overflow-y-auto p-2 sm:right-5"
     >
       {menuGroups.map((group) => (
         <div key={group[0].key} className="rounded-xl bg-well p-1">
@@ -2283,14 +2360,6 @@ export function PokerTableView({
     <NetBadge rttMs={rttMs} beside={sideColumn} />
   ) : null;
 
-  const logHead = (
-    <div className="flex shrink-0 items-center justify-between py-1.5 pl-1">
-      <h2 className="disp text-xl">牌局日志</h2>
-      <button type="button" onClick={() => setShowLogs(false)} aria-label="关闭牌局日志" className="btn btn-icon">
-        <X className="h-5 w-5" />
-      </button>
-    </div>
-  );
   /** Latest first: what the players did, with each new street and each win as a block of its own. */
   const logLines = [...state.logs].reverse().map((log) => (
     <div
@@ -2309,69 +2378,58 @@ export function PokerTableView({
     </div>
   ));
 
-  const columnBtn = "btn h-[4.25rem] flex-col gap-1 px-0";
+  /** In words, "" while there is none; null in a room without hints. */
+  const myHand =
+    me && state.config.showHandHints
+      ? (state.street === "showdown" && me.handName) || state.handHint || ""
+      : null;
   /** Computers: a column of blocks beside the table. Like the header, above the open log (z-40). */
   const columnEl = (
-    <aside className="relative z-[45] col-start-1 row-span-full row-start-1 flex w-60 flex-col gap-3 bg-panel p-3 pb-4">
-      <TableStats
-        state={state}
-        street={STREET_LABELS[state.street]}
-        hand={(state.street === "showdown" && me?.handName) || state.handHint}
-      />
-      {showLogs && logInColumn ? (
-        <section className="flex min-h-0 flex-1 flex-col">
-          {logHead}
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-well p-1">{logLines}</div>
-        </section>
-      ) : (
-        <div className="flex-1" />
-      )}
-      {canRebuyNow && (
-        <button
-          type="button"
-          onClick={() => onRebuy(state.config.startingChips)}
-          className={`btn h-11 ${needsChips ? "btn-gold" : "btn-plain"}`}
-        >
-          <Plus className="h-4 w-4" />
-          补码 +{state.config.startingChips}
-        </button>
-      )}
-      <div className="grid grid-flow-col auto-cols-fr gap-2.5">
+    <aside className="relative z-[45] col-start-1 row-span-full row-start-1 flex w-60 flex-col gap-[clamp(0.5rem,1.4vh,0.75rem)] bg-panel p-3 pb-4 low:pb-3.5">
+      <TableStats state={state} street={STREET_LABELS[state.street]} hand={myHand} />
+      <div ref={logSpaceRef} className="min-h-0 flex-1">
+        {logInColumn && (
+          <section aria-label="牌局日志" className="tile h-full">
+            {/* The last line in view fades out: there is more below. */}
+            <div className="h-full overflow-y-auto p-1.5 pb-5 [mask-image:linear-gradient(#000_calc(100%-1.5rem),transparent)]">
+              {logLines}
+            </div>
+          </section>
+        )}
+      </div>
+      {isHost && <Pad name="房主" rows={[matchItems, botItems]} />}
+      <Pad name="记录、外观与声音" rows={[recordItems, lookItems]} aside={<VolumeSlider s={sound} bare />} />
+      <div className="grid auto-cols-fr grid-flow-col gap-2">
         {me && (
           <>
-            <button
-              type="button"
-              onClick={() => onSetAway(!isAway)}
+            <Key
+              big
+              item={awayItem}
+              tone="btn-call"
               title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局不参加）"}
-              className={`${columnBtn} btn-call`}
-            >
-              <Coffee className="h-5 w-5" />
-              {isAway ? "回来" : "暂离"}
-            </button>
-            <button
-              type="button"
+            />
+            <Key
+              big
+              item={emoteItem}
+              tone={needsChips ? "btn-plain" : "btn-gold"}
               data-pop="emotes"
-              onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
-              title="表情与互动"
               aria-expanded={emoteOpen}
-              className={`${columnBtn} btn-danger`}
-            >
-              <Smile className="h-5 w-5" />
-              表情
-            </button>
+            />
+            {state.config.allowRebuy && (
+              <Key
+                big
+                item={rebuyItem}
+                tone={needsChips ? "btn-gold" : "btn-plain"}
+                face={
+                  state.config.startingChips < 100_000 && (
+                    <span className="disp text-[13px] leading-5 low:leading-4">+{state.config.startingChips}</span>
+                  )
+                }
+              />
+            )}
           </>
         )}
-        <button
-          type="button"
-          data-pop="menu"
-          title="更多操作"
-          aria-expanded={menuOpen}
-          onClick={toggleMenu}
-          className={`${columnBtn} btn-gold`}
-        >
-          <Ellipsis className="h-5 w-5" />
-          更多
-        </button>
+        <Key big item={leaveItem} tone="btn-danger" />
       </div>
       <div className="tile flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2.5 text-[13px]">
         <button
@@ -2386,7 +2444,6 @@ export function PokerTableView({
         </button>
         {netEl}
       </div>
-      {menuEl}
       {emoteOpen && me && <EmotePicker {...emotePickerProps} />}
     </aside>
   );
@@ -2760,7 +2817,17 @@ export function PokerTableView({
 
         {showLogs && !logInColumn && (
           <aside className="absolute inset-y-0 right-0 z-40 flex w-80 max-w-[90vw] flex-col bg-panel px-3 shadow-float">
-            {logHead}
+            <div className="flex shrink-0 items-center justify-between py-1.5 pl-1">
+              <h2 className="disp text-xl">牌局日志</h2>
+              <button
+                type="button"
+                onClick={() => setShowLogs(false)}
+                aria-label="关闭牌局日志"
+                className="btn btn-icon"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
             {/* The floating panel covers the end of the list: room to scroll it clear. */}
             <div className={`flex-1 overflow-y-auto ${isFloat ? "pb-56" : "pb-4"}`}>{logLines}</div>
           </aside>
@@ -2823,9 +2890,9 @@ export function PokerTableView({
         />
       )}
 
-      {confirmAction && (
+      {confirm && (
         <Dialog
-          title={confirmAction === "stop_settle" ? "停止游戏并生成结算" : "重置筹码并回到准备状态"}
+          title={confirm.title}
           width="max-w-sm"
           backdropCloses
           onClose={() => setConfirmAction(null)}
@@ -2837,23 +2904,17 @@ export function PokerTableView({
               <button
                 type="button"
                 onClick={() => {
-                  const act = confirmAction;
                   setConfirmAction(null);
-                  if (act === "stop_settle") onEndMatch();
-                  else onStopGame();
+                  confirm.run();
                 }}
-                className={`btn ${confirmAction === "stop_settle" ? "btn-danger" : "btn-gold"}`}
+                className={`btn ${confirmAction === "reset_chips" ? "btn-gold" : "btn-danger"}`}
               >
-                {confirmAction === "stop_settle" ? "停止并结算" : "重置筹码"}
+                {confirm.yes}
               </button>
             </>
           }
         >
-          <p className="leading-relaxed text-muted">
-            {confirmAction === "stop_settle"
-              ? "确定要停止当前游戏并为全员弹出结算面板吗？若牌局正在进行中将退回本局已下注筹码（可在结算面板再点「重置筹码 · 开始新一场」）。"
-              : `确定要将全员筹码重置为 ${state.config.startingChips} 并回到初始准备状态吗？`}
-          </p>
+          <p className="leading-relaxed text-muted">{confirm.text}</p>
         </Dialog>
       )}
     </div>

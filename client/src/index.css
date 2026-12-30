@@ -12,6 +12,8 @@
 @custom-variant tight (@media (orientation: portrait) and (max-height: 760px));
 /* Tablets and computers: both width and height to spare. */
 @custom-variant roomy (@media (min-width: 40rem) and (min-height: 601px));
+/* The column beside the table, in a laptop's window: less height than its blocks would like. */
+@custom-variant low (@media (max-height: 919px));
 
 /* The display face is two small files (see fonts/README.md): figures and Latin letters come from the
    first, Chinese from the second. Both are cut at one weight; the range stops browsers from
@@ -604,6 +606,9 @@
     font-size: 2rem;
     line-height: 1.05;
   }
+  .blind.is-long {
+    font-size: 1.5rem;
+  }
   .fact {
     padding: 0.55rem 0.5rem 0.5rem;
   }
@@ -634,6 +639,42 @@
   .hand span {
     font-size: 0.875rem;
     color: var(--color-gold-light);
+  }
+  @variant low {
+    .stage-name {
+      padding: 0.45rem 0.5rem 0.4rem;
+      font-size: 1.625rem;
+    }
+    .blind {
+      padding-top: 0.4rem;
+      font-size: 1.5rem;
+    }
+    .blind.is-long {
+      font-size: 1.25rem;
+    }
+    .fact {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.3rem 0.35rem 0.3rem 0.6rem;
+    }
+    .fact b {
+      margin-top: 0;
+      min-width: 1.75rem;
+      padding: 0 0.35rem;
+      font-size: 1.25rem;
+    }
+    .hand {
+      height: 4rem;
+    }
+    .hand b {
+      margin-top: 0.1rem;
+      font-size: 1.375rem;
+    }
+    .hand span {
+      font-size: 0.75rem;
+      line-height: 1.2;
+    }
   }
 
   /* --- The middle: the pot and the board on a darker patch of felt. --- */
