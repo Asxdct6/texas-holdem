@@ -2,30 +2,33 @@ import type { PlayerColor, PublicPlayerView } from "@holdem/shared";
 
 export interface ColorStyle {
   label: string;
-  /** Bright tone: avatar rings, swatches. */
+  /** The colour itself: avatar discs, swatches, speech bubbles. */
   accent: string;
-  /** The felt in this colour: centre, middle, edge of its radial gradient. Muted on purpose. */
+  /** The felt in this colour: centre, middle, edge of its radial gradient. */
   felt: [string, string, string];
 }
 
 /**
- * Personal colours. The classic green felt is "emerald"; the others are the same depth and much less
- * saturated, so a table that changes colour never shouts.
+ * Personal colours. The classic green felt is "emerald"; the others have its lightness and about its
+ * strength of colour (measured in OKLCH), so a table that changes colour is neither louder nor muddier.
  */
 export const COLOR_STYLES: Record<PlayerColor, ColorStyle> = {
-  emerald: { label: "电光青", accent: "#00E5FF", felt: ["#0B1E3D", "#081428", "#040812"] },
-  teal: { label: "深海青", accent: "#22D3EE", felt: ["#0B1E3D", "#081428", "#040812"] },
-  sky: { label: "苍穹蓝", accent: "#38BDF8", felt: ["#0B1E3D", "#081428", "#040812"] },
-  blue: { label: "钴蓝", accent: "#1E62D0", felt: ["#0D2247", "#081428", "#040812"] },
-  indigo: { label: "夜靛", accent: "#6366F1", felt: ["#0F1E46", "#081428", "#040812"] },
-  violet: { label: "暗紫", accent: "#A78BFA", felt: ["#141B42", "#081428", "#040812"] },
-  rose: { label: "霓虹粉", accent: "#FB7185", felt: ["#191638", "#081428", "#040812"] },
-  crimson: { label: "绯红", accent: "#FF2A54", felt: ["#1E1232", "#081428", "#040812"] },
-  amber: { label: "金珀", accent: "#FBBF24", felt: ["#131C3A", "#081428", "#040812"] },
-  slate: { label: "钛银", accent: "#7FA1C3", felt: ["#0C1830", "#081428", "#040812"] },
+  emerald: { label: "翡翠绿", accent: "#4fb286", felt: ["#1a6848", "#104a32", "#082b1d"] },
+  teal: { label: "青绿", accent: "#4cb3a9", felt: ["#196462", "#0c4846", "#062a29"] },
+  sky: { label: "天蓝", accent: "#5fadd4", felt: ["#245f7b", "#164459", "#0a2735"] },
+  blue: { label: "湖蓝", accent: "#6f9bd9", felt: ["#3a5889", "#273e64", "#15243c"] },
+  indigo: { label: "靛青", accent: "#8b91d9", felt: ["#4f4e84", "#373660", "#1e1e39"] },
+  violet: { label: "紫罗兰", accent: "#a892d8", felt: ["#644779", "#473157", "#291a33"] },
+  rose: { label: "玫瑰", accent: "#d98197", felt: ["#7b3f55", "#592b3c", "#341721"] },
+  crimson: { label: "绯红", accent: "#d26a63", felt: ["#803a37", "#5c2624", "#351312"] },
+  amber: { label: "琥珀", accent: "#d9a94f", felt: ["#714d22", "#513514", "#2f1d08"] },
+  slate: { label: "石墨", accent: "#99a4b4", felt: ["#4b535c", "#343a41", "#1c2024"] },
 };
 
-export const DEFAULT_COLOR: PlayerColor = "sky";
+export const DEFAULT_COLOR: PlayerColor = "emerald";
+
+/** The avatar disc of someone who chose no colour. */
+export const NO_COLOR = "#5f6b66";
 
 export function colorStyle(color: PlayerColor | undefined): ColorStyle {
   return COLOR_STYLES[color ?? DEFAULT_COLOR] ?? COLOR_STYLES[DEFAULT_COLOR];
@@ -45,10 +48,4 @@ export function leaderColor(players: PublicPlayerView[]): PlayerColor {
     if (money > bestMoney || (money === bestMoney && best && p.seatIndex < best.seatIndex)) best = p;
   }
   return best?.color ?? DEFAULT_COLOR;
-}
-
-/** "#rrggbb" with an alpha, for borders and glows. */
-export function withAlpha(hex: string, alpha: number): string {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

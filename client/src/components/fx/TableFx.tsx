@@ -26,6 +26,10 @@ export interface TableGeometry {
   pot: Point;
   /** Where cards are dealt from / mucked to. */
   deck: Point;
+  /** How far the table area goes on, right of the table and below it. */
+  beyond: Point;
+  /** The room between the board and your own cards. */
+  underBoard: number;
 }
 
 type Flight = {
@@ -42,19 +46,10 @@ type Flight = {
 };
 
 type Bubble = { id: number; playerId: string; text: string; tone: string };
-type Float = {
-  id: number;
-  playerId: string;
-  text: string;
-  delay: number;
-  isSelf: boolean;
-  scale: number;
-};
 type WinnerBurst = {
   id: number;
   playerId: string;
   delay: number;
-  isSelf: boolean;
   scale: number;
 };
 
@@ -65,13 +60,7 @@ function computeWinScale(amount: number, bigBlind: number): number {
   return Math.min(1, Math.max(0, Math.log10(1 + wonBB / 2) / Math.log10(51)));
 }
 
-const SPARKLE_COLORS = [
-  "bg-[#00E5FF]",
-  "bg-[#F8FAFC]",
-  "bg-[#1E62D0]",
-  "bg-[#38BDF8]",
-  "bg-[#00E5FF]",
-];
+const SPARKLE_COLORS = ["bg-gold-light", "bg-ivory", "bg-danger", "bg-gold-light", "bg-call"];
 
 let nextId = 1;
 
@@ -80,12 +69,13 @@ export function logSeq(id: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** The colours of the button that does it. */
 function bubbleTone(text: string): string {
-  if (text.startsWith("All-in")) return "border-[#FF2A54] bg-[#FF2A54] text-[#F8FAFC]";
-  if (text.startsWith("弃牌")) return "border-[#FF2A54]/70 bg-[#040812] text-[#FF2A54]";
-  if (text.startsWith("过牌")) return "border-[#7FA1C3]/70 bg-[#0B1A36] text-[#F8FAFC]";
-  if (text.startsWith("跟注")) return "border-[#1E62D0] bg-[#1E62D0] text-[#F8FAFC]";
-  return "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"; // bet / raise
+  if (text.startsWith("All-in")) return "[--face:var(--color-danger)] [--side:var(--color-danger-dark)]";
+  if (text.startsWith("弃牌")) return "text-muted";
+  if (text.startsWith("过牌") || text.startsWith("跟注"))
+    return "[--face:var(--color-call)] [--side:var(--color-call-dark)]";
+  return "[--face:var(--color-gold)] [--side:var(--color-gold-dark)]"; // bet / raise
 }
 
 /** Turns a log line like "老王 跟注 All-in (900)" into the bubble text for 老王. */
@@ -122,7 +112,6 @@ export function TableFx({
 }) {
   const [flights, setFlights] = useState<Flight[]>([]);
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
-  const [floats, setFloats] = useState<Float[]>([]);
   const [bursts, setBursts] = useState<WinnerBurst[]>([]);
   const timers = useRef<number[]>([]);
 
@@ -189,14 +178,12 @@ export function TableFx({
           won.set(pid, (won.get(pid) ?? 0) + amt);
         }
       }
-      const newFloats: Float[] = [];
       const newBursts: WinnerBurst[] = [];
       for (const [pid, amount] of won) {
         const p = cur.players.find((q) => q.playerId === pid);
         const g = p && seatOf(p.seatIndex);
         if (!g || amount <= 0) continue;
         const hitDelay = transition.payoutAt + FX.payoutMs - 80;
-        const isSelf = pid === cur.myPlayerId;
         const scale = computeWinScale(amount, cur.currentBigBlind);
         newFlights.push({
           id: nextId++,
@@ -210,27 +197,12 @@ export function TableFx({
           endOpacity: 0,
           endScale: 0.95 + scale * 0.45,
         });
-        newFloats.push({
-          id: nextId++,
-          playerId: pid,
-          text: `+${amount}`,
-          delay: hitDelay,
-          isSelf,
-          scale,
-        });
         newBursts.push({
           id: nextId++,
           playerId: pid,
           delay: hitDelay,
-          isSelf,
           scale,
         });
-      }
-      if (newFloats.length) {
-        setFloats((f) => [...f, ...newFloats]);
-        const ids = new Set(newFloats.map((f) => f.id));
-        const last = Math.max(...newFloats.map((f) => f.delay)) + FX.floatMs + 250;
-        later(last, () => setFloats((f) => f.filter((x) => !ids.has(x.id))));
       }
       if (newBursts.length) {
         setBursts((b) => [...b, ...newBursts]);
@@ -333,8 +305,8 @@ export function TableFx({
             <ChipStack amount={f.amount ?? 0} bigBlind={bb} showAmount={Boolean(f.showAmount)} />
           ) : (
             <div className="flex -space-x-3">
-              <div className="h-9 w-6 border border-[#00E5FF]/65 bg-[#081428] -rotate-12" />
-              <div className="h-9 w-6 border border-[#00E5FF]/65 bg-[#081428] rotate-6" />
+              <div className="card-back h-9 w-6 -rotate-12 rounded-[4px] border-2 border-[#ddd7c8]" />
+              <div className="card-back h-9 w-6 rotate-6 rounded-[4px] border-2 border-[#ddd7c8]" />
             </div>
           )}
         </div>
@@ -347,7 +319,7 @@ export function TableFx({
         return (
           <div
             key={b.id}
-            className={`fx-bubble p3r-chamfer-sm absolute whitespace-nowrap border px-2.5 py-0.5 text-xs sm:text-sm font-bold tabular-nums shadow-[2px_2px_0_#02060F] ${b.tone}`}
+            className={`fx-bubble bubble disp absolute whitespace-nowrap px-3 py-1 text-base leading-tight tabular-nums sm:text-lg ${b.tone}`}
             // Bubble hangs above the seat; near the top edge it overlaps the (empty) card area instead.
             style={{ left: g.center.x, top: Math.max(30, g.center.y - g.height / 2 - 4) }}
           >
@@ -361,39 +333,15 @@ export function TableFx({
         const g = seat === undefined ? undefined : geom.seats[seat];
         if (!g) return null;
         const sc = burst.scale;
-        const particleCount = Math.round(6 + sc * 22);
+        const particleCount = Math.round(6 + sc * 14);
         const baseRadius = Math.round(44 + sc * 92);
-        const ringPx = Math.round(66 + sc * 86);
-        const ringScale = Number((1.45 + sc * 0.95).toFixed(2));
         const sparkleScale = Number((0.78 + sc * 0.72).toFixed(2));
-        const ringCount = sc >= 0.7 ? 3 : sc >= 0.32 ? 2 : 1;
         return (
           <div
             key={burst.id}
             className="pointer-events-none absolute"
             style={{ left: g.center.x, top: g.center.y }}
           >
-            {Array.from({ length: ringCount }, (_, rIdx) => {
-              const size = Math.round(ringPx + rIdx * (22 + sc * 18));
-              return (
-                <div
-                  key={`ring-${rIdx}`}
-                  className={`fx-win-ring absolute rotate-45 ${
-                    rIdx === 1
-                      ? "border-2 border-[#1E62D0] shadow-[0_0_20px_rgba(30,98,208,0.75)]"
-                      : "border-2 border-[#00E5FF] shadow-[0_0_24px_rgba(0,229,255,0.85)]"
-                  }`}
-                  style={
-                    {
-                      width: `${size}px`,
-                      height: `${size}px`,
-                      "--delay": `${burst.delay + rIdx * 110}ms`,
-                      "--ring-scale": String(ringScale),
-                    } as CSSProperties
-                  }
-                />
-              );
-            })}
             {Array.from({ length: particleCount }, (_, i) => {
               const angle = (i / particleCount) * Math.PI * 2 + (i % 2 === 0 ? 0.12 : -0.08);
               const dist = baseRadius + (i % 3) * (12 + Math.round(sc * 14));
@@ -404,15 +352,15 @@ export function TableFx({
               const largeParticle = sc >= 0.6 && i % 2 === 0;
               const sizeClass = largeParticle
                 ? i % 4 === 0
-                  ? "h-3.5 w-3.5 rounded-full"
-                  : "h-3 w-2 rounded-[2px]"
+                  ? "h-4 w-4 rounded-full"
+                  : "h-3.5 w-3.5 rounded-[4px]"
                 : i % 3 === 0
-                  ? "h-2.5 w-2.5 rounded-full"
-                  : "h-2 w-1.5 rounded-[2px]";
+                  ? "h-3 w-3 rounded-full"
+                  : "h-2.5 w-2.5 rounded-[3px]";
               return (
                 <span
                   key={i}
-                  className={`fx-sparkle absolute ${sizeClass} ${color} shadow-[0_0_8px_rgba(0,229,255,0.85)]`}
+                  className={`fx-sparkle absolute ${sizeClass} ${color}`}
                   style={
                     {
                       "--sx": `${sx}px`,
@@ -425,38 +373,6 @@ export function TableFx({
                 />
               );
             })}
-          </div>
-        );
-      })}
-
-      {floats.map((f) => {
-        const seat = playerSeat(f.playerId);
-        const g = seat === undefined ? undefined : geom.seats[seat];
-        if (!g) return null;
-        const sc = f.scale;
-        const fontPx = Math.round(13 + sc * 15);
-        const popScale = Number((1.08 + sc * 0.34).toFixed(2));
-        return (
-          <div
-            key={f.id}
-            className={`fx-float-up p3r-chamfer-sm absolute inline-flex items-center gap-1.5 whitespace-nowrap border font-mono font-black tabular-nums ${
-              f.isSelf || sc >= 0.65
-                ? "border-[#F8FAFC] bg-[#00E5FF] text-[#040812] shadow-[4px_4px_0_#040812]"
-                : "border-[#00E5FF] bg-[#081428]/95 text-[#00E5FF] shadow-[3px_3px_0_#040812]"
-            }`}
-            style={
-              {
-                left: g.center.x,
-                top: g.center.y,
-                fontSize: `${fontPx}px`,
-                padding: `${Math.round(2 + sc * 5)}px ${Math.round(9 + sc * 11)}px`,
-                "--pop-scale": String(popScale),
-                "--delay": `${f.delay}ms`,
-              } as CSSProperties
-            }
-          >
-            <span>🏆</span>
-            <span>{f.text}</span>
           </div>
         );
       })}

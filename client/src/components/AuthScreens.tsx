@@ -1,34 +1,23 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { KeyRound, LogIn, UserPlus } from "lucide-react";
 import { authApi, type AuthUser, type InviteInfo } from "../auth";
+import { Brand } from "./Brand";
 
-const inputClass =
-  "w-full rounded-[2px] border border-[#1E62D0]/65 bg-[#040812]/85 px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-[#7FA1C3]/60 focus:border-[#00E5FF] focus:outline-none";
-const primaryButton =
-  "p3r-skew p3r-wipe inline-flex w-full items-center justify-center border border-[#3CE2FF] bg-[#3CE2FF] py-3 text-sm font-black text-[#000000] shadow-[5px_5px_0_#C4001A] disabled:opacity-50";
+const primaryButton = "btn btn-gold h-12 w-full text-base";
 
-export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+/**
+ * The house's name, then a form or a message. On a landscape phone they stand side by side:
+ * one above the other, the form would start below the screen.
+ */
+export function AuthCard({ note, children }: { note?: string; children?: ReactNode }) {
   return (
-    <div className="relative isolate flex min-h-full items-center justify-center bg-transparent p-4 overflow-hidden">
+    <div className="felt felt-quiet flex min-h-full items-center justify-center p-3 sm:p-4">
       <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 -z-20 bg-[#015FCC]/30"
-        style={{ clipPath: "polygon(0 0, 68% 0, 36% 100%, 0 100%)" }}
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 -z-20 bg-[#3CE2FF]/50"
-        style={{ clipPath: "polygon(69.1% 0, 69.35% 0, 37.35% 100%, 37.1% 100%)" }}
-      />
-      <div className="p3r-glass relative w-full max-w-sm rounded-[2px] border-2 border-[#FFFFFF]/85 bg-[#040812]/90 p-6 shadow-[8px_8px_0_#C4001A]">
-        <div className="mb-5 text-center">
-          <div className="p3r-skew mx-auto mb-2.5 inline-flex h-12 w-12 items-center justify-center border-2 border-[#FFFFFF] bg-[#015FCC] text-2xl font-bold text-[#FFFFFF] shadow-[4px_4px_0_#C4001A]">
-            <span className="p3r-unskew">♠</span>
-          </div>
-          <h1 className="p3r-display text-2xl font-black tracking-tight text-[#FFFFFF]">{title}</h1>
-          {subtitle && <p className="mt-1 text-xs font-semibold text-[#3CE2FF]">{subtitle}</p>}
-        </div>
-        {children}
+        className={`panel w-full max-w-sm p-6 text-sm sm:p-8 ${
+          children ? "short:grid short:max-w-2xl short:grid-cols-[13rem_minmax(0,1fr)] short:items-center short:gap-6 short:p-5" : ""
+        }`}
+      >
+        <Brand note={note} />
+        {children && <div className="mt-6 space-y-4 short:mt-0 short:space-y-3">{children}</div>}
       </div>
     </div>
   );
@@ -36,33 +25,21 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
 
 export function Notice({ tone = "error", children }: { tone?: "error" | "info"; children: ReactNode }) {
   return (
-    <div
-      role={tone === "error" ? "alert" : "status"}
-      className={`mb-4 border px-3.5 py-2.5 text-xs leading-relaxed ${
-        tone === "error"
-          ? "border-[#FF2A54] bg-[#2a0714]/85 text-[#ffe4ea]"
-          : "border-[#00E5FF]/55 bg-[#00E5FF]/10 text-[#F8FAFC]"
-      }`}
-    >
+    <div role={tone === "error" ? "alert" : "status"} className={`note text-pretty ${tone === "error" ? "note-loss" : ""}`}>
       {children}
     </div>
   );
 }
 
 export function Splash({ error, onRetry }: { error?: string; onRetry?: () => void }) {
+  if (!error) return <AuthCard note="正在连接…" />;
   return (
-    <AuthCard title="第二届Clown Major">
-      {error ? (
-        <>
-          <Notice>{error}</Notice>
-          {onRetry && (
-            <button type="button" onClick={onRetry} className={primaryButton}>
-              <span className="p3r-unskew inline-block">重试</span>
-            </button>
-          )}
-        </>
-      ) : (
-        <p className="text-center text-sm text-[#7FA1C3]">正在连接…</p>
+    <AuthCard>
+      <Notice>{error}</Notice>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className={primaryButton}>
+          重试
+        </button>
       )}
     </AuthCard>
   );
@@ -70,11 +47,16 @@ export function Splash({ error, onRetry }: { error?: string; onRetry?: () => voi
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block space-y-1">
-      <span className="text-xs font-bold text-[#7FA1C3]">{label}</span>
+    <label className="block">
+      <span className="mb-1.5 block text-xs text-muted">{label}</span>
       {children}
     </label>
   );
+}
+
+/** The small print under a form. */
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="text-xs leading-relaxed text-faint">{children}</p>;
 }
 
 export function LoginScreen({
@@ -116,17 +98,17 @@ export function LoginScreen({
   };
 
   return (
-    <AuthCard title="第二届Clown Major" subtitle="仅限受邀好友 · 登录后开始游戏">
+    <AuthCard note="仅限受邀好友 · 登录后开始游戏">
       {notice && <Notice tone="info">{notice}</Notice>}
       {setupRequired && (
         <Notice tone="info">
           还没有管理员账号。第一个管理员的邀请链接在服务器数据目录的
-          <code className="mx-1 text-amber-200">first-admin-invite.txt</code>
+          <code className="mx-1 font-sans text-ivory">first-admin-invite.txt</code>
           里，请有服务器权限的人查看。
         </Notice>
       )}
       {error && <Notice>{error}</Notice>}
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="space-y-4 short:space-y-3">
         <Field label="昵称">
           <input
             name="username"
@@ -135,7 +117,7 @@ export function LoginScreen({
             maxLength={16}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className={inputClass}
+            className="field"
           />
         </Field>
         <Field label="密码">
@@ -146,27 +128,25 @@ export function LoginScreen({
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
+            className="field"
           />
         </Field>
         <button type="submit" disabled={busy} className={primaryButton}>
-          <span className="p3r-unskew inline-flex items-center gap-2">
-            <LogIn className="h-4 w-4" />
-            {busy ? "登录中…" : "登录"}
-          </span>
+          {busy ? "登录中…" : "登录"}
         </button>
       </form>
-      <p className="mt-4 text-center text-xs leading-relaxed text-[#7FA1C3]">
+      <Hint>
         {shared ? (
           <>
-            没有个人账号？用群里发的公共账号登录，进来后再填你自己的昵称；也可以向管理员要一个邀请链接。
+            没有账号？用群里发的公共账号登录，再填自己的昵称；
+            <span className="inline-block">也可以找管理员要一个邀请链接。</span>
           </>
         ) : (
-          <>还没有账号？请向管理员要一个邀请链接。</>
+          "没有账号？找管理员要一个邀请链接。"
         )}
         <br />
-        忘了密码也找管理员，他可以发你一个重设密码的链接。
-      </p>
+        忘了密码？找管理员要一个重设密码的链接。
+      </Hint>
     </AuthCard>
   );
 }
@@ -218,13 +198,12 @@ export function LinkScreen({
     else setError(res.error);
   };
 
-  const title = kind === "invite" ? "加入第二届Clown Major" : "设置新密码";
   if (loadError) {
     return (
-      <AuthCard title={title}>
+      <AuthCard note={kind === "invite" ? undefined : "设置新密码"}>
         <Notice>{loadError}</Notice>
         <button type="button" onClick={onCancel} className={primaryButton}>
-          <span className="p3r-unskew inline-block">去登录</span>
+          去登录
         </button>
       </AuthCard>
     );
@@ -233,15 +212,14 @@ export function LinkScreen({
 
   return (
     <AuthCard
-      title={title}
-      subtitle={
+      note={
         kind === "invite"
           ? `${info.invitedBy ?? "管理员"} 邀请你加入${info.admin ? "，注册后你将成为管理员" : ""}`
           : `为「${info.userName ?? ""}」设置一个新密码，其他设备上的登录会退出`
       }
     >
       {error && <Notice>{error}</Notice>}
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="space-y-4 short:space-y-3">
         {kind === "invite" ? (
           <Field label="昵称（游戏里显示的名字，最多 16 个字）">
             <input
@@ -252,7 +230,7 @@ export function LinkScreen({
               placeholder="如：老王"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className={inputClass}
+              className="field"
             />
           </Field>
         ) : (
@@ -268,7 +246,7 @@ export function LinkScreen({
             minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
+            className="field"
           />
         </Field>
         <Field label="再输一次密码">
@@ -280,20 +258,18 @@ export function LinkScreen({
             minLength={6}
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
-            className={inputClass}
+            className="field"
           />
         </Field>
         <button type="submit" disabled={busy} className={primaryButton}>
-          <span className="p3r-unskew inline-flex items-center gap-2">
-            {kind === "invite" ? <UserPlus className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}
-            {busy ? "请稍候…" : kind === "invite" ? "注册并进入" : "保存并进入"}
-          </span>
+          {busy ? "请稍候…" : kind === "invite" ? "注册并进入" : "保存并进入"}
         </button>
       </form>
       {kind === "invite" && (
-        <p className="mt-4 text-center text-xs leading-relaxed text-[#7FA1C3]">
-          这台设备会一直保持登录。换手机或电脑时，用这个昵称和密码登录。
-        </p>
+        <Hint>
+          这台设备会一直保持登录。
+          <span className="inline-block">换手机或电脑时，用这个昵称和密码登录。</span>
+        </Hint>
       )}
     </AuthCard>
   );

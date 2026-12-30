@@ -613,8 +613,11 @@ function GameApp({
   return (
     <div className="relative h-full">
       {toast && (
-        <div className="fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-rose-500/40 bg-rose-950/95 px-4 py-2 text-xs font-medium text-rose-100 shadow-xl">
-          {toast}
+        // Above the dialogs: some of these answer a button inside one.
+        <div role="status" className="pointer-events-none fixed inset-x-4 top-16 z-[60] flex justify-center">
+          <div className="fx-fade-up rounded-xl bg-hover px-4 py-2.5 text-sm font-medium shadow-float">
+            {toast}
+          </div>
         </div>
       )}
 

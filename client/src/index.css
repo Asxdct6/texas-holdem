@@ -10,6 +10,24 @@
 @custom-variant short (@media (orientation: landscape) and (max-height: 600px));
 /* Portrait phones in a browser (its toolbars take 100-200px): less height than the full table wants. */
 @custom-variant tight (@media (orientation: portrait) and (max-height: 760px));
+/* Tablets and computers: both width and height to spare. */
+@custom-variant roomy (@media (min-width: 40rem) and (min-height: 601px));
+
+/* The display face is two small files (see fonts/README.md): figures and Latin letters come from the
+   first, Chinese from the second. Both are cut at one weight; the range stops browsers from
+   smearing them into a false bold. */
+@font-face {
+  font-family: "Round Figures";
+  src: url("./fonts/round-figures.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Round Heavy";
+  src: url("./fonts/round-heavy.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 /* A disabled button stays silent: its haptic overlay (see Haptic.tsx) lets taps through. */
 :disabled > [data-haptic] {
@@ -17,56 +35,70 @@
 }
 
 /* =========================================================================================
- * Persona 3 Reload (P3R) Tactical HUD Design Tokens
- * Sharp chamfered geometry, skewed tactical controls, high-contrast tabular numbers,
- * deep-abyss arena blues (#040812 / #081428), electric cyan (#00E5FF) & crimson (#FF2A54).
+ * Rounded, thick blocks on a swirled felt. Played mostly in the dark, so the large surfaces are
+ * dark and nothing glows, blurs or blinks.
+ *
+ * Nothing has an outline or a hairline. Things are told apart by solid tones, from the deepest up
+ *   ink < well < panel < raised < hover
+ * and by thickness: a block shows a hard edge in a darker tone along its bottom. (Edges that stay:
+ * playing cards, chips, the keyboard's focus ring.)
+ *
+ * Colour carries meaning, so use it sparingly:
+ *   gold    whose turn it is, the winner, what is selected, a screen's one main button
+ *   call    check / call             win    chips gained
+ *   danger  fold, all-in, destructive (as a block)
+ *   loss    the same, chips lost and errors (as text)
+ *   warn    needs attention          everything else is neutral
  * ======================================================================================= */
 @theme {
-  --color-slate-50: #f8fafc;
-  --color-slate-100: #e8f1fb;
-  --color-slate-200: #cfe0f5;
-  --color-slate-300: #a6c1df;
-  --color-slate-400: #7fa1c3;
-  --color-slate-500: #55789e;
-  --color-slate-600: #33537b;
-  --color-slate-700: #1b3661;
-  --color-slate-800: #0e2042;
-  --color-slate-900: #09162f;
-  --color-slate-950: #040812;
-  --color-white: #f8fafc;
-  --color-black: #02050c;
-  --color-nb-ink: #02060f;
-  --color-nb-paper: #f8fafc;
+  /* Text: the device's own fonts, nothing to download. */
+  --font-sans: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
 
-  --radius-xs: 1px;
-  --radius-sm: 2px;
-  --radius-md: 2px;
-  --radius-lg: 3px;
-  --radius-xl: 4px;
-  --radius-2xl: 4px;
-  --radius-3xl: 6px;
-  --radius-4xl: 6px;
+  --color-ink: #0b1010;
+  --color-well: #161d1d;
+  --color-panel: #27312f;
+  --color-raised: #303d3b;
+  --color-hover: #3d4d4a;
+
+  /* Text: main, secondary, hints. */
+  --color-ivory: #f4efe3;
+  --color-muted: #a9b3ae;
+  --color-faint: #8d9993;
+
+  /* Blocks, and the edge along their bottom. */
+  --color-gold: #bf7b18;
+  --color-gold-dark: #7a4d0c;
+  --color-call: #2e76a5;
+  --color-call-dark: #1b4b6b;
+  --color-danger: #bd4839;
+  --color-danger-dark: #772a20;
+
+  /* The leader's row, the champion. */
+  --color-crown: #4f3812;
+  --color-crown-dark: #2f210a;
+
+  /* The same colours as text on a dark tone. */
+  --color-gold-light: #f2b64e;
+  --color-loss: #f0907f;
+  --color-win: #86cda3;
+  --color-warn: #e6a963;
+
+  --shadow-block: 0 5px 0 var(--color-ink);
+  --shadow-float: 0 6px 0 var(--color-ink), 0 22px 44px rgb(0 0 0 / 0.42);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 10px rgb(0 0 0 / 0.28);
 }
 
 :root {
   color-scheme: dark;
-  --bg-void: #040812;
-  --bg-arena: #081428;
-  --surface-glass: rgba(8, 21, 56, 0.88);
-  --accent-cyan: #00e5ff;
-  --accent-cobalt: #1e62d0;
-  --accent-crimson: #ff2a54;
-  --p3r-cobalt: #015fcc;
-  --p3r-azure: #164bfa;
-  --p3r-cyan-bright: #3ce2ff;
-  --p3r-crimson-hard: #c4001a;
-  --p3r-red-shadow: #d63232;
-  --text-primary: #f8fafc;
-  --text-muted: #7fa1c3;
-  --nb-ink: #02060f;
-
-  --font-hud: "Anton", "Montserrat", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-num: "Rajdhani", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Titles, buttons and figures. What people type (names, rooms) stays in the text font: the display
+     face only has the characters this site uses. */
+  --display: "Round Figures", "Round Heavy", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  /* How thick a button is. */
+  --lip: 5px;
+  /* Figures and titles on a coloured block. */
+  --cut: 0 2px 0 rgb(0 0 0 / 0.36);
 }
 
 @layer base {
@@ -75,387 +107,876 @@
   #root {
     height: 100%;
     overflow-x: hidden;
-    background-color: var(--bg-void);
-    color: var(--text-primary);
-    font-family: "Noto Sans SC", "Montserrat", system-ui, -apple-system, sans-serif;
   }
 
   body {
-    background-color: var(--bg-void);
-    background-image:
-      radial-gradient(circle at 24% 28%, rgba(22, 75, 250, 0.22) 0%, transparent 56%),
-      linear-gradient(128deg, rgba(1, 95, 204, 0.16) 0%, rgba(1, 95, 204, 0.16) 44%, transparent 44.1%, transparent 100%),
-      linear-gradient(128deg, transparent 44.6%, rgba(60, 226, 255, 0.24) 44.6%, rgba(60, 226, 255, 0.24) 44.8%, transparent 44.8%);
+    background-color: var(--color-ink);
+    color: var(--color-ivory);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-hover) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold-light);
+    outline-offset: 2px;
   }
 }
 
-/* Typography helpers */
-.p3r-display {
-  font-family: var(--font-hud);
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: -0.045em;
+/* ---------------------------------------------------------------------------------------
+ * Shared pieces. In the components layer, so any Tailwind utility on the element wins.
+ * ------------------------------------------------------------------------------------- */
+@layer components {
+  .disp {
+    font-family: var(--display);
+    font-weight: 800;
+  }
+
+  /* Buttons: .btn plus one tone. One .btn-gold per screen at most. A toned button is a thick block:
+     its bottom edge is inside its box, so set its height with h-* or .btn-sm, never with py-*. */
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 0.75rem;
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out,
+      opacity 140ms ease-out,
+      translate 80ms ease-out;
+  }
+  .btn-sm {
+    --lip: 4px;
+    border-radius: 0.625rem;
+    padding: 0.3125rem 0.625rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  :is(.btn-gold, .btn-call, .btn-danger, .btn-plain) {
+    background: var(--face);
+    box-shadow: inset 0 calc(-1 * var(--lip)) 0 var(--side);
+    padding-bottom: calc(0.5rem + var(--lip));
+    font-weight: 700;
+    color: #fff;
+  }
+  .btn-sm:is(.btn-gold, .btn-call, .btn-danger, .btn-plain) {
+    padding-bottom: calc(0.3125rem + var(--lip));
+  }
+  /* White on amber is only just readable at this size without it. */
+  :is(.btn-gold, .btn-call, .btn-danger) {
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.45);
+  }
+  :is(.btn-gold, .btn-call, .btn-danger, .btn-plain):not(:disabled):active {
+    --lip: 2px;
+    translate: 0 2px;
+  }
+  .btn-gold {
+    --face: var(--color-gold);
+    --side: var(--color-gold-dark);
+  }
+  .btn-call {
+    --face: var(--color-call);
+    --side: var(--color-call-dark);
+  }
+  .btn-danger {
+    --face: var(--color-danger);
+    --side: var(--color-danger-dark);
+  }
+  .btn-plain {
+    --face: var(--color-hover);
+    --side: #1c2523;
+    color: var(--color-ivory);
+  }
+  /* A choice that stays on: held down, and lit. */
+  .btn-plain[aria-pressed="true"] {
+    --face: #6b450f;
+    --side: #3f2806;
+    --lip: 3px;
+    color: var(--color-gold-light);
+  }
+  .btn-ghost,
+  .btn-icon {
+    color: var(--color-muted);
+  }
+  /* A square button holding one icon (close, more...). */
+  .btn-icon {
+    padding: 0.5rem;
+  }
+  @media (hover: hover) {
+    :is(.btn-gold, .btn-call, .btn-danger, .btn-plain):not(:disabled):hover {
+      background: color-mix(in srgb, var(--face) 88%, #fff);
+    }
+    :is(.btn-ghost, .btn-icon):not(:disabled):hover {
+      background: var(--color-raised);
+      color: var(--color-ivory);
+    }
+  }
+
+  /* Text inputs and selects: sunk into the block they are on. */
+  .field {
+    width: 100%;
+    border-radius: 0.75rem;
+    background: var(--color-well);
+    padding: 0.625rem 0.875rem;
+    color: var(--color-ivory);
+    transition: box-shadow 140ms ease-out;
+  }
+  :is(.tile, .slab) .field {
+    background: var(--color-ink);
+  }
+  .field::placeholder {
+    color: var(--color-faint);
+  }
+  .field:focus {
+    outline: none;
+    box-shadow: inset 0 -3px 0 var(--color-gold-light);
+  }
+  .field:disabled {
+    opacity: 0.5;
+  }
+
+  /* A number typed next to its own +/- buttons needs no spinner. */
+  .no-spin {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .no-spin::-webkit-inner-spin-button,
+  .no-spin::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* A checkbox drawn as a switch: the box is the track, ::before the thumb, ::after room for a finger. */
+  .switch {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    width: 2.75rem;
+    height: 1.625rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    border-radius: 0.5625rem;
+    background: var(--color-well);
+    transition: background-color 140ms ease-out;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.4375rem;
+    background: #8b9691;
+    box-shadow: inset 0 -3px 0 #5f6a66;
+    transition:
+      translate 140ms ease-out,
+      background-color 140ms ease-out;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
+  .switch:checked {
+    background: var(--color-gold);
+  }
+  .switch:checked::before {
+    translate: 1.125rem 0;
+    background: var(--color-ivory);
+    box-shadow: inset 0 -3px 0 #b9b19c;
+  }
+
+  .check {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    border-radius: 0.4375rem;
+    background: var(--color-well);
+    transition: background-color 140ms ease-out;
+  }
+  .tile .check {
+    background: var(--color-hover);
+  }
+  .check:checked,
+  .tile .check:checked {
+    background: var(--color-gold)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 8.4l2.8 2.8 5.6-6'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
+  }
+
+  /* Surfaces: a slab that floats (dialogs, menus), and a block on a slab. */
+  .panel {
+    border-radius: 1.25rem;
+    background: var(--color-panel);
+    box-shadow: var(--shadow-float);
+  }
+  .tile {
+    border-radius: 1rem;
+    background: var(--color-well);
+    box-shadow: var(--shadow-block);
+  }
+
+  /* Lists: every row a flat slab, a few pixels apart (thickness is for blocks that stand alone).
+     .slab is one row; a <table class="slabs"> has one per table row; .is-top is the leader's. */
+  .slab {
+    border-radius: 0.75rem;
+    background: var(--color-well);
+    padding: 0.625rem 0.875rem;
+  }
+  .slabs {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .slabs th {
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    font-weight: 400;
+    white-space: nowrap;
+    color: var(--color-muted);
+  }
+  .slabs td {
+    background: var(--color-well);
+    padding: 0.5rem;
+  }
+  .slabs :is(th, td):first-child {
+    border-radius: 0.75rem 0 0 0.75rem;
+    padding-left: 0.875rem;
+  }
+  .slabs :is(th, td):last-child {
+    border-radius: 0 0.75rem 0.75rem 0;
+    padding-right: 0.875rem;
+  }
+  .slab.is-top,
+  .slabs .is-top td {
+    background: var(--color-crown);
+  }
+
+  /* Small labels next to a name. */
+  .tag {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 0.4375rem;
+    background: var(--color-raised);
+    padding: 0 0.4375rem;
+    font-size: 0.6875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-muted);
+  }
+  .tag-gold {
+    background: var(--color-crown);
+    color: var(--color-gold-light);
+  }
+  .is-top .tag {
+    background: rgb(0 0 0 / 0.25);
+  }
+  .tag-win {
+    background: #21432f;
+    color: var(--color-win);
+  }
+  .tag-loss {
+    background: #54271f;
+    color: var(--color-loss);
+  }
+
+  /* A message inside a form or dialog. */
+  .note {
+    border-radius: 0.75rem;
+    background: var(--color-well);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: var(--color-muted);
+  }
+  .note-warn {
+    background: #43331a;
+    color: var(--color-warn);
+  }
+  .note-loss {
+    background: #4a241e;
+    color: #f5a698;
+  }
+  .note-win {
+    background: #1e3a2b;
+    color: var(--color-win);
+  }
+
+  /* Pick one of a few: a track with buttons in it; the picked one has aria-pressed / -selected. */
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    border-radius: 0.75rem;
+    background: var(--color-well);
+    padding: 3px;
+  }
+  .tile .seg {
+    background: var(--color-ink);
+  }
+  .seg > button {
+    border-radius: 0.5625rem;
+    padding: 0.3125rem 0.625rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+  .seg > button:not(:disabled, [aria-pressed="true"], [aria-selected="true"]):hover {
+    color: var(--color-ivory);
+  }
+  .seg > button:disabled {
+    opacity: 0.4;
+  }
+  .seg > button[aria-pressed="true"],
+  .seg > button[aria-selected="true"] {
+    background: var(--color-hover);
+    color: var(--color-gold-light);
+  }
+
+  /* Sliders. Set --fill (e.g. "40%") to colour the track up to the thumb. */
+  .range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 1.75rem;
+    border-radius: 5px;
+    background:
+      linear-gradient(var(--color-gold), var(--color-gold)) left center / var(--fill, 0%) 10px no-repeat,
+      linear-gradient(var(--color-well), var(--color-well)) center / 100% 10px no-repeat;
+  }
+  .range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.125rem;
+    height: 1.625rem;
+    border-radius: 6px;
+    background: var(--color-ivory);
+    box-shadow: inset 0 -4px 0 #b9b19c;
+  }
+  .range::-moz-range-thumb {
+    width: 1.125rem;
+    height: 1.625rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--color-ivory);
+    box-shadow: inset 0 -4px 0 #b9b19c;
+  }
 }
 
-.p3r-watermark {
-  font-family: var(--font-hud);
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: -0.06em;
-  line-height: 0.82;
-  transform: skewX(-12deg);
-  user-select: none;
-  pointer-events: none;
-}
+/* ---------------------------------------------------------------------------------------
+ * The room and the table
+ * ------------------------------------------------------------------------------------- */
 
-.font-mono,
-.tabular-nums,
-.p3r-num {
-  font-family: var(--font-num);
-  font-variant-numeric: tabular-nums;
+/* The felt's colours. Registered, so a change of colour (the chip leader's, see theme.ts) fades
+   over instead of jumping; browsers without @property simply switch. */
+@property --felt-c {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #1a6848;
 }
-
-/* Sharp chamfered & asymmetric polygonal HUD cuts */
-.p3r-chamfer {
-  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+@property --felt-m {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #104a32;
 }
-
-.p3r-chamfer-sm {
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-}
-
-.p3r-chamfer-card {
-  clip-path: polygon(2px 0, 100% 0, 100% calc(100% - 2px), calc(100% - 2px) 100%, 0 100%, 0 2px);
-}
-
-.p3r-trapezoid {
-  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
-}
-
-.p3r-trapezoid-both {
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
-
-.p3r-skew {
-  transform: skewX(-12deg);
-}
-
-.p3r-unskew {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transform: skewX(12deg);
-}
-
-.p3r-glass {
-  background: var(--surface-glass);
-  backdrop-filter: blur(8px);
-}
-
-/* Hard-edge offset shadows (no soft diffused glow) */
-.shadow-xs,
-.shadow-sm {
-  --tw-shadow: 2px 2px 0 var(--accent-cyan) !important;
-}
-.shadow,
-.shadow-md {
-  --tw-shadow: 3px 3px 0 #02060f !important;
-}
-.shadow-lg,
-.shadow-xl {
-  --tw-shadow: 4px 4px 0 var(--accent-cyan) !important;
-}
-.shadow-2xl {
-  --tw-shadow: 5px 5px 0 var(--accent-cyan) !important;
-}
-
-.p3r-shadow-cyan {
-  box-shadow: 4px 4px 0 var(--accent-cyan);
-}
-.p3r-shadow-cyan-sm {
-  box-shadow: 3px 3px 0 var(--accent-cyan);
-}
-.p3r-shadow-cobalt {
-  box-shadow: 4px 4px 0 var(--accent-cobalt);
-}
-.p3r-shadow-crimson {
-  box-shadow: 4px 4px 0 var(--accent-crimson);
-}
-.p3r-shadow-ink {
-  box-shadow: 4px 4px 0 #02060f;
+@property --felt-e {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #082b1d;
 }
 
 @layer components {
-  /* Tactical crisp frame & press feedback */
-  .nb,
-  .nb-sm {
-    border: 1.5px solid rgba(0, 229, 255, 0.55);
-    --tw-shadow: 3px 3px 0 #02060f;
+  /* The felt fills the window: there is no table edge. The swirl on it is a drawing of its own. */
+  .felt {
+    position: relative;
+    isolation: isolate;
+    background: radial-gradient(115% 100% at 50% 44%, var(--felt-c) 0%, var(--felt-m) 58%, var(--felt-e) 100%);
+    transition:
+      --felt-c 1.8s ease,
+      --felt-m 1.8s ease,
+      --felt-e 1.8s ease;
+  }
+  .felt::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: url("./art/swirl.svg") center / cover;
+  }
+  /* The lobby and the sign-in screens: darker, the panel on it is what counts. */
+  .felt-quiet {
+    --felt-c: #17543a;
+    --felt-m: #0f3b29;
+    --felt-e: #0a2419;
+  }
+  .felt-print {
+    font-family: var(--display);
+    font-weight: 800;
+    letter-spacing: 0.3em;
+    text-indent: 0.3em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: rgb(255 255 255 / 0.1);
+  }
+
+  /* --- Beside the table on computers: a column of blocks. --- */
+  .stage,
+  .fact,
+  .hand {
+    border-radius: 1rem;
+    background: var(--color-well);
+    box-shadow: var(--shadow-block);
+    text-align: center;
+  }
+  .stage small,
+  .fact small,
+  .hand small {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+  .stage {
+    --stage: #52605d;
+    --stage-dark: #36413f;
+    background: color-mix(in srgb, var(--stage) 38%, var(--color-well));
+  }
+  .stage-preflop {
+    --stage: var(--color-call);
+    --stage-dark: var(--color-call-dark);
+  }
+  .stage-flop {
+    --stage: #3f8a5c;
+    --stage-dark: #235438;
+  }
+  .stage-turn {
+    --stage: var(--color-gold);
+    --stage-dark: var(--color-gold-dark);
+  }
+  .stage-river {
+    --stage: var(--color-danger);
+    --stage-dark: var(--color-danger-dark);
+  }
+  .stage-showdown {
+    --stage: #75599f;
+    --stage-dark: #493569;
+  }
+  .stage-name {
+    border-radius: 1rem 1rem 0.5rem 0.5rem;
+    background: var(--stage);
+    box-shadow: 0 4px 0 var(--stage-dark);
+    padding: 0.55rem 0.5rem 0.5rem;
+    font-size: 2.25rem;
+    line-height: 1;
+    text-shadow: var(--cut);
+  }
+  .blind {
+    border-radius: 0.75rem;
+    background: var(--color-well);
+    padding: 0.5rem 0.25rem 0.35rem;
+    font-size: 2rem;
+    line-height: 1.05;
+  }
+  .fact {
+    padding: 0.55rem 0.5rem 0.5rem;
+  }
+  .fact b {
+    display: block;
+    margin-top: 0.35rem;
+    border-radius: 0.5rem;
+    background: var(--color-raised);
+    font-size: 1.75rem;
+    line-height: 1.35;
+    color: var(--color-gold-light);
+  }
+  /* A fixed height: the second line comes and goes, the block does not move. */
+  .hand {
+    display: flex;
+    height: 6.75rem;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 0.5rem;
+  }
+  .hand b {
+    margin-top: 0.2rem;
+    font-size: 2.125rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-shadow: var(--cut);
+  }
+  .hand span {
+    font-size: 0.875rem;
+    color: var(--color-gold-light);
+  }
+
+  /* --- The middle: the pot and the board on a darker patch of felt. --- */
+  .place {
+    border-radius: 1.125rem;
+    background: rgb(0 0 0 / 0.17);
+    padding: 8px;
+  }
+  .slot {
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 0.12);
+  }
+  .pot {
+    font-size: 1.75rem;
+    line-height: 1;
+    text-shadow: 0 3px 0 rgb(0 0 0 / 0.38);
+  }
+  @variant roomy {
+    .place {
+      border-radius: 1.25rem;
+      padding: 12px;
+    }
+    .pot {
+      font-size: 2.75rem;
+    }
+  }
+
+  /* --- A seat: the hand fanned out over a thick nameplate. --- */
+  .fan > :nth-child(1) {
+    rotate: -5deg;
+    translate: 3px 2px;
+  }
+  .fan > :nth-child(2) {
+    rotate: 5deg;
+    translate: -3px 2px;
+  }
+  /* Turned face up: side by side, so both suits show. */
+  .fan-open {
+    gap: 2px;
+  }
+  .fan-open > :nth-child(1) {
+    rotate: -2deg;
+  }
+  .fan-open > :nth-child(2) {
+    rotate: 2deg;
+  }
+
+  .seat {
+    --face: var(--color-well);
+    --side: var(--color-ink);
+    border-radius: 0.75rem;
+    background: var(--face);
     box-shadow:
-      var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
-      var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-  }
-  .nb-sm {
-    border-width: 1px;
-    --tw-shadow: 2px 2px 0 #02060f;
-  }
-
-  .nb-press {
+      0 5px 0 var(--side),
+      0 10px 18px rgb(0 0 0 / 0.22);
+    padding: 4px;
     transition:
-      translate 80ms ease-out,
-      box-shadow 80ms ease-out,
-      border-color 140ms ease-out,
-      background-color 140ms ease-out;
+      background-color 0.3s,
+      box-shadow 0.3s;
   }
-  .nb-press:not(:disabled):active {
-    translate: 2px 2px;
-    --tw-shadow: 1px 1px 0 #02060f;
+  .seat-top {
+    padding: 0 6px;
   }
-
-  /* 0.16s left-to-right white/cyan wipe with crimson underlay */
-  .p3r-wipe {
-    position: relative;
+  .seat-name {
+    color: color-mix(in srgb, var(--color-ivory) 88%, transparent);
+  }
+  .seat-well {
+    border-radius: 0.5rem;
+    background: var(--color-raised);
+    padding: 0 7px;
+  }
+  .seat-stack {
+    font-size: 1.125rem;
+    line-height: 1;
+    color: var(--color-gold-light);
+  }
+  /* What the player is doing, opposite the chips. One line: an amount that does not fit goes to a
+     second, unseen one, so a number is never cut in half (the chips on the felt show it too). */
+  .seat-status {
+    height: 1.25rem;
+    min-width: 0;
     overflow: hidden;
-    isolation: isolate;
-    transition:
-      transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      box-shadow 120ms ease-out,
-      border-color 140ms ease-out,
-      color 120ms ease-out;
+    text-align: right;
+    font-size: 0.6875rem;
+    line-height: 1.25rem;
+    word-break: keep-all;
+    color: var(--color-muted);
   }
-  .p3r-wipe::before {
-    content: "";
+  .seat-face {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--own);
+    box-shadow: 0 3px 0 color-mix(in srgb, var(--own) 55%, #000);
+    font-weight: 600;
+    line-height: 1;
+  }
+  .seat > .seat-face {
     position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: var(--wipe-color, #ffffff);
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .p3r-wipe:not(:disabled):hover::before,
-  .p3r-wipe:not(:disabled):focus-visible::before,
-  .p3r-wipe:not(:disabled):active::before {
-    transform: scaleX(1);
-  }
-  .p3r-wipe:not(:disabled):hover {
-    color: var(--wipe-text, #000000);
-  }
-  .p3r-wipe:not(:disabled):active {
-    transform: skewX(-12deg) translate(2px, 2px);
-  }
-
-  /* True P3R Dual-Layer Jagged Red + Pure White Inversion Action Button */
-  @keyframes p3rRedShardPop {
-    0% {
-      opacity: 0;
-      transform: skewX(-12deg) translate(0, 0) scaleX(0.45);
-    }
-    55% {
-      opacity: 1;
-      transform: skewX(-12deg) translate(-4px, 4px) scale(1.02);
-    }
-    100% {
-      opacity: 1;
-      transform: skewX(-12deg) translate(-3px, 3px) scale(1);
-    }
-  }
-
-  .p3r-action-btn {
-    position: relative;
-    isolation: isolate;
-    overflow: visible;
-    transition: color 110ms ease-out;
-  }
-  .p3r-action-btn::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -2;
-    background: var(--p3r-underlay, #c4001a);
-    clip-path: polygon(0 6%, 100% 0, 96% 88%, 100% 96%, 6% 100%, 0 92%);
-    transform: skewX(-12deg) scaleX(0.45);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 120ms ease-out;
-  }
-  .p3r-action-btn::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background: var(--p3r-wipe-bg, #ffffff);
-    border: 1.5px solid var(--p3r-wipe-border, #ffffff);
-    transform: skewX(-12deg) scaleX(0);
-    transform-origin: left center;
-    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-    pointer-events: none;
-  }
-  .p3r-action-face {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    transform: skewX(-12deg);
-    overflow: hidden;
-    pointer-events: none;
-    transition: border-color 140ms ease-out, background-color 140ms ease-out;
-  }
-  .p3r-action-fg {
-    transition:
-      transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      color 110ms ease-out;
-  }
-  .p3r-action-btn:not(:disabled):hover,
-  .p3r-action-btn:not(:disabled):focus-visible {
     z-index: 10;
+    top: -0.875rem;
+    left: -0.625rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.8125rem;
   }
-  .p3r-action-btn:not(:disabled):hover .p3r-action-fg,
-  .p3r-action-btn:not(:disabled):focus-visible .p3r-action-fg {
-    transform: scale(1.04);
+  /* Whose turn: the whole plate, with the turn clock running down behind the chips. */
+  .seat.is-active,
+  .seat.is-won {
+    --face: var(--color-gold);
+    --side: var(--color-gold-dark);
   }
-  .p3r-action-btn:not(:disabled):hover::before,
-  .p3r-action-btn:not(:disabled):focus-visible::before,
-  .p3r-action-btn[data-active="true"]::before {
-    animation: p3rRedShardPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  .seat.is-urgent {
+    --face: var(--color-danger);
+    --side: var(--color-danger-dark);
   }
-  .p3r-action-btn:not(:disabled):hover::after,
-  .p3r-action-btn:not(:disabled):focus-visible::after,
-  .p3r-action-btn[data-active="true"]::after {
-    transform: skewX(-12deg) scaleX(1);
+  .seat.is-active .seat-well {
+    background: none;
   }
-  .p3r-action-btn:not(:disabled):hover .p3r-action-fg,
-  .p3r-action-btn:not(:disabled):focus-visible .p3r-action-fg,
-  .p3r-action-btn[data-active="true"] .p3r-action-fg {
-    color: var(--p3r-active-text, #000000);
+  .seat.is-won .seat-well {
+    background: rgb(0 0 0 / 0.36);
   }
-  .p3r-action-btn:not(:disabled):hover .p3r-action-wm,
-  .p3r-action-btn:not(:disabled):focus-visible .p3r-action-wm {
-    color: var(--p3r-wm-active, rgba(196, 0, 26, 0.22));
+  :is(.seat.is-active, .seat.is-won) :is(.seat-name, .seat-stack, .seat-status) {
+    color: #fff;
   }
-  .p3r-action-btn:not(:disabled):active .p3r-action-fg {
-    transform: scale(0.98) translate(1px, 2px);
+  :is(.seat.is-active, .seat.is-won) .seat-name {
+    font-weight: 700;
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.45);
   }
-
-  /* Compact preset tile with red/white snap selection */
-  .p3r-preset-btn {
-    position: relative;
-    isolation: isolate;
-    overflow: visible;
-    transition:
-      transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      color 100ms ease-out;
-  }
-  .p3r-preset-btn::before {
-    content: "";
+  .seat-clock {
     position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: var(--p3r-underlay, #c4001a);
-    transform: translate(3px, 3px);
-    opacity: 0;
-    transition: opacity 120ms ease-out, transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
-    pointer-events: none;
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+    height: 1.25rem;
+    overflow: hidden;
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 0.55);
   }
-  .p3r-preset-btn:not(:disabled):hover::before,
-  .p3r-preset-btn[aria-pressed="true"]::before {
-    opacity: 1;
-    transform: translate(3px, 3px);
+  .seat-clock > div {
+    height: 100%;
+    transform-origin: left;
+    background: var(--side);
   }
-  .p3r-preset-btn:not(:disabled):hover,
-  .p3r-preset-btn[aria-pressed="true"] {
-    background-color: #ffffff !important;
-    border-color: #ffffff !important;
-    color: #000000 !important;
-    transform: translate(-1px, -1px);
+  /* Out of this hand: sunk into the felt. */
+  .seat.is-out {
+    background: rgb(0 0 0 / 0.24);
+    box-shadow: none;
   }
-  .p3r-preset-btn:not(:disabled):hover .p3r-preset-amt,
-  .p3r-preset-btn[aria-pressed="true"] .p3r-preset-amt {
-    color: #c4001a !important;
+  .seat.is-out .seat-well {
+    background: none;
+  }
+  .seat.is-out .seat-stack {
+    color: var(--color-ivory);
+  }
+  .seat.is-out :is(.seat-top, .seat-well) {
+    opacity: 0.68;
+  }
+  .seat.is-out > .seat-face {
+    filter: brightness(0.5);
+  }
+  /* What a winner takes. */
+  .seat-won {
+    position: absolute;
+    z-index: 10;
+    top: -1.0625rem;
+    border-radius: 0.5rem;
+    background: var(--color-danger);
+    box-shadow: 0 3px 0 var(--color-danger-dark);
+    padding: 0.15rem 0.5rem 0.1rem;
+    font-size: 1rem;
+    line-height: 1.1;
+    color: #fff;
+  }
+  .token {
+    display: flex;
+    width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--color-call);
+    box-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+  }
+  .token-bb {
+    background: var(--color-danger);
+  }
+  .token-d {
+    background: #efe8d7;
+    font-size: 11px;
+    color: #1c1a15;
+  }
+  @variant roomy {
+    .seat {
+      padding-left: 48px;
+    }
+    .seat > .seat-face {
+      top: calc(50% - 18px);
+      left: 7px;
+      width: 34px;
+      height: 34px;
+      font-size: 19px;
+    }
+    .seat-clock {
+      left: 48px;
+      height: 1.75rem;
+    }
+    .seat-stack {
+      font-size: 1.4375rem;
+    }
+    .seat-status {
+      font-size: 0.75rem;
+    }
+    .seat-won {
+      top: -1.75rem;
+      border-radius: 0.625rem;
+      padding: 0.2rem 0.6rem 0.15rem;
+      font-size: 1.25rem;
+    }
+    .seat.is-compact {
+      padding-left: 38px;
+    }
+    .seat.is-compact > .seat-face {
+      top: calc(50% - 15px);
+      left: 5px;
+      width: 28px;
+      height: 28px;
+      font-size: 15px;
+    }
+    .seat.is-compact .seat-clock {
+      left: 38px;
+    }
+    .seat.is-compact .seat-stack {
+      font-size: 1.25rem;
+    }
+  }
+
+  /* --- Cards and chips --- */
+  .pcard {
+    box-shadow: var(--shadow-card);
+    font-family: var(--display);
+    font-weight: 800;
+  }
+  /* On the board they lie flat, a little off the felt. */
+  .place .pcard {
+    box-shadow: 0 9px 0 -3px rgb(0 0 0 / 0.26);
+  }
+  /* Part of the winning five: raised, on a gold edge. */
+  .pcard.is-win,
+  .place .pcard.is-win {
+    translate: 0 -8px;
+    box-shadow:
+      0 5px 0 var(--color-gold-light),
+      0 14px 16px rgb(0 0 0 / 0.4);
+  }
+  @variant roomy {
+    /* Clear of the label on the nameplate. */
+    .seat-cards .pcard.is-win {
+      translate: 0 -18px;
+    }
+  }
+  .card-back {
+    background:
+      repeating-linear-gradient(45deg, rgb(255 235 220 / 0.32) 0 1.5px, transparent 1.5px 7px),
+      repeating-linear-gradient(-45deg, rgb(255 235 220 / 0.32) 0 1.5px, transparent 1.5px 7px),
+      #a83e33;
+  }
+  /* A chip: body colour in --chip, edge spots in --spot, --d across. */
+  .poker-chip {
+    --d: 16px;
+    display: inline-block;
+    width: var(--d);
+    height: var(--d);
+    border-radius: 9999px;
+    background:
+      radial-gradient(
+        circle,
+        var(--chip) 0 calc(var(--d) * 0.28),
+        rgb(0 0 0 / 0.28) calc(var(--d) * 0.28) calc(var(--d) * 0.34),
+        transparent calc(var(--d) * 0.34)
+      ),
+      repeating-conic-gradient(from 15deg, var(--spot, #f2eee3) 0 30deg, var(--chip) 30deg 60deg);
+    box-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+  }
+  .bet-amount {
+    font-size: 1.125rem;
+    line-height: 1;
+    text-shadow: var(--cut);
+  }
+  @variant roomy {
+    .bet-amount {
+      font-size: 1.375rem;
+    }
+  }
+
+  /* --- What you do: the action panel. --- */
+  .act {
+    font-family: var(--display);
+    font-size: 1.375rem;
+    font-weight: 800;
+    text-shadow: var(--cut);
+  }
+  .bet-size {
+    border-radius: 0.5rem;
+    background: var(--color-well);
+    transition: background-color 140ms ease-out;
+  }
+  .bet-size small {
+    font-size: 0.6875rem;
+    color: var(--color-muted);
+  }
+  .bet-size b {
+    font-size: 1.0625rem;
+    line-height: 1.1;
+  }
+  @media (hover: hover) {
+    .bet-size:hover {
+      background: var(--color-hover);
+    }
+  }
+  .bet-size[aria-pressed="true"] {
+    background: var(--color-gold);
+  }
+  .bet-size[aria-pressed="true"] > * {
+    color: #fff;
+  }
+
+  /* An action just made, over the seat that made it; also what someone says there. */
+  .bubble {
+    border-radius: 0.75rem;
+    background: var(--face, var(--color-hover));
+    box-shadow:
+      0 4px 0 var(--side, #1c2523),
+      0 10px 16px rgb(0 0 0 / 0.3);
   }
 }
 
-/* Main Arena Surface (submerged cobalt geometric P3R Dark Hour stage) */
-.p3r-arena-frame {
-  background: linear-gradient(155deg, rgba(1, 95, 204, 0.44) 0%, rgba(4, 8, 18, 0.94) 55%, rgba(60, 226, 255, 0.28) 100%);
-  border: 1.5px solid rgba(60, 226, 255, 0.65);
-  box-shadow: 6px 6px 0 rgba(1, 95, 204, 0.55), -3px -3px 0 rgba(196, 0, 26, 0.35);
-}
-
-.p3r-arena {
-  background:
-    radial-gradient(ellipse at 50% 44%, rgba(22, 75, 250, 0.36) 0%, rgba(3, 31, 100, 0.88) 54%, #040812 100%);
-  border: 1px solid rgba(127, 161, 195, 0.38);
-  box-shadow: inset 0 0 0 1px rgba(60, 226, 255, 0.16);
-}
-
-@keyframes p3rCausticDrift {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.24;
-  }
-  50% {
-    transform: translate3d(-10px, 8px, 0) scale(1.02);
-    opacity: 0.36;
-  }
-}
-
-@keyframes p3rBubbleRise {
-  0% {
-    transform: translateY(18px) scale(0.85);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.4;
-  }
-  80% {
-    opacity: 0.25;
-  }
-  100% {
-    transform: translateY(-28px) scale(1.1);
-    opacity: 0;
-  }
-}
-
-.p3r-caustic-layer {
-  animation: p3rCausticDrift 9s ease-in-out infinite;
-}
-
-.p3r-bubble-rise {
-  animation: p3rBubbleRise 7s ease-in-out infinite;
-}
-
-/* Custom Cobalt/Cyan raise range slider */
-.p3r-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 8px;
-  background: linear-gradient(90deg, var(--accent-cobalt) 0%, rgba(30, 98, 208, 0.45) 100%);
-  border: 1px solid rgba(0, 229, 255, 0.5);
-  outline: none;
-}
-.p3r-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 18px;
-  height: 22px;
-  background: var(--accent-cyan);
-  border: 1.5px solid #040812;
-  box-shadow: 2px 2px 0 #040812;
-  transform: skewX(-10deg);
-  cursor: pointer;
-}
-.p3r-slider::-moz-range-thumb {
-  width: 18px;
-  height: 22px;
-  border-radius: 0;
-  background: var(--accent-cyan);
-  border: 1.5px solid #040812;
-  box-shadow: 2px 2px 0 #040812;
-  transform: skewX(-10deg);
-  cursor: pointer;
-}
-
-/* Turn clock bar (compositor-driven) */
+/* Turn clock bar: the compositor runs it, nothing is laid out again. */
 @keyframes turn-clock {
   from {
     transform: scaleX(1);
@@ -465,70 +986,25 @@
   }
 }
 
+/* ---------------------------------------------------------------------------------------
+ * Table motion. Everything here is short and decorative: game state is applied at once and
+ * these only illustrate the change. Tailwind's translate-* utilities use the separate
+ * `translate` property, so keyframes below compose with them instead of overriding them.
+ * ------------------------------------------------------------------------------------- */
+
 @keyframes dealPop {
   0% {
     opacity: 0;
-    transform: translateY(-8px) scale(0.9);
+    transform: translateY(-6px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
-
 .animate-deal {
   animation: dealPop 0.2s ease-out both;
 }
-
-/* Active turn electric-cyan breathing border + hard offset */
-@keyframes p3rTurnPulse {
-  0%, 100% {
-    border-color: rgba(0, 229, 255, 1);
-    box-shadow: 4px 4px 0 rgba(0, 229, 255, 0.95), 0 0 14px rgba(0, 229, 255, 0.28);
-  }
-  50% {
-    border-color: rgba(140, 244, 255, 1);
-    box-shadow: 4px 4px 0 rgba(0, 229, 255, 0.55), 0 0 22px rgba(0, 229, 255, 0.55);
-  }
-}
-
-@keyframes p3rUrgentPulse {
-  0%, 100% {
-    border-color: rgba(255, 42, 84, 1);
-    box-shadow: 4px 4px 0 rgba(255, 42, 84, 0.95), 0 0 16px rgba(255, 42, 84, 0.45);
-  }
-  50% {
-    border-color: rgba(255, 110, 140, 1);
-    box-shadow: 4px 4px 0 rgba(255, 42, 84, 0.65), 0 0 24px rgba(255, 42, 84, 0.75);
-  }
-}
-
-.active-turn-glow {
-  animation: p3rTurnPulse 1.3s ease-in-out infinite;
-}
-
-.active-turn-urgent {
-  animation: p3rUrgentPulse 0.7s ease-in-out infinite;
-}
-
-.winner-glow-soft {
-  box-shadow: 3px 3px 0 var(--accent-cyan) !important;
-}
-.winner-glow {
-  box-shadow: 4px 4px 0 var(--accent-cyan) !important;
-}
-.winner-glow-big {
-  box-shadow: 6px 6px 0 var(--accent-cyan) !important;
-}
-
-.p3r-folded {
-  opacity: 0.45;
-  filter: grayscale(80%);
-}
-
-/* ---------------------------------------------------------------------------------------
- * Table motion
- * ------------------------------------------------------------------------------------- */
 
 /* Hole cards travel from the middle of the table to the seat (offset in --fx/--fy). */
 .fx-deal {
@@ -548,7 +1024,7 @@
   }
 }
 
-/* Sharp 3D Y-axis card flip (Shuffle Time feel). */
+/* A card turning face up. */
 .fx-flip {
   animation: fxFlip 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-style: preserve-3d;
@@ -567,7 +1043,7 @@
   }
 }
 
-/* A bet sliding out from the seat to its spot on the arena. */
+/* A bet sliding out from the seat to its spot on the felt. */
 .fx-chip-in {
   animation: fxChipIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -611,13 +1087,10 @@
 @keyframes fxBubble {
   0% {
     opacity: 0;
-    transform: translate(-50%, -70%) scale(0.6);
+    transform: translate(-50%, -80%) scale(0.85);
   }
   10% {
     opacity: 1;
-    transform: translate(-50%, -100%) scale(1.08);
-  }
-  16% {
     transform: translate(-50%, -100%) scale(1);
   }
   78% {
@@ -626,7 +1099,7 @@
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -125%) scale(1);
+    transform: translate(-50%, -120%) scale(1);
   }
 }
 
@@ -697,49 +1170,6 @@
   }
 }
 
-/* "+amount" rising from a winner. */
-.fx-float-up {
-  animation: fxFloatUp 1650ms ease-out var(--delay, 0ms) both;
-}
-@keyframes fxFloatUp {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -25%) scale(0.6);
-  }
-  16% {
-    opacity: 1;
-    transform: translate(-50%, -75%) scale(var(--pop-scale, 1.15));
-  }
-  28% {
-    transform: translate(-50%, -85%) scale(1);
-  }
-  76% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -210%) scale(1);
-  }
-}
-
-/* Expanding cyan ring burst on winning seat. */
-.fx-win-ring {
-  animation: fxWinRing 940ms cubic-bezier(0.16, 0.84, 0.3, 1) var(--delay, 0ms) both;
-}
-@keyframes fxWinRing {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.4);
-  }
-  15% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(var(--ring-scale, 2));
-  }
-}
-
 .fx-sparkle {
   animation: fxSparkle 980ms cubic-bezier(0.18, 0.82, 0.28, 1) var(--delay, 0ms) both;
 }
@@ -762,7 +1192,7 @@
 }
 
 .fx-fade-up {
-  animation: fxFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
+  animation: fxFadeUp 240ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
 }
 @keyframes fxFadeUp {
   0% {
@@ -781,11 +1211,11 @@
 @keyframes fxChampionPop {
   0% {
     opacity: 0;
-    transform: scale(0.84) translateY(14px);
+    transform: scale(0.94) translateY(12px);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: none;
   }
 }
 
@@ -809,46 +1239,13 @@
   }
 }
 
-/* Tactical chip disc */
-.poker-chip {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border-radius: 9999px;
-  background: conic-gradient(
-    #f8fafc 0 8%,
-    var(--chip, #00e5ff) 0 25%,
-    #f8fafc 0 33%,
-    var(--chip, #00e5ff) 0 50%,
-    #f8fafc 0 58%,
-    var(--chip, #00e5ff) 0 75%,
-    #f8fafc 0 83%,
-    var(--chip, #00e5ff) 0
-  );
-  box-shadow: 0 0 0 1.5px #02060f;
-}
-.poker-chip::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 9999px;
-  background: var(--chip, #00e5ff);
-  box-shadow: 0 0 0 1px #02060f;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .fx-deal,
   .fx-flip,
   .fx-chip-in,
   .fx-fade-up,
   .fx-champion-pop,
-  .active-turn-glow,
-  .active-turn-urgent,
-  .winner-glow,
-  .winner-glow-soft,
-  .winner-glow-big,
-  .p3r-caustic-layer,
-  .p3r-bubble-rise {
+  .animate-deal {
     animation: none !important;
   }
   .fx-emote,
@@ -859,8 +1256,6 @@
   .fx-fly,
   .fx-throw,
   .fx-bubble,
-  .fx-float-up,
-  .fx-win-ring,
   .fx-sparkle,
   .fx-confetti {
     display: none;
