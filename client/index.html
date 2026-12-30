@@ -5,15 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <!-- Dark already: browsers must not darken it again (white cards would turn grey). -->
     <meta name="color-scheme" content="dark" />
+    <!-- The browser's own bars take the page's colour. -->
+    <meta name="theme-color" content="#27312f" />
+    <!-- Inline: no extra request (see components/Brand.tsx for the same mark). -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 0 70 70'%3E%3Ccircle cx='32' cy='38' r='32' fill='%23772a20'/%3E%3Ccircle cx='32' cy='32' r='32' fill='%23bd4839'/%3E%3Ccircle cx='32' cy='32' r='27' fill='none' stroke='%23f4efe3' stroke-width='10' stroke-dasharray='10.6' stroke-dashoffset='5.3'/%3E%3Ccircle cx='32' cy='32' r='21' fill='%23a03a2d'/%3E%3Cpath transform='translate(14.4 13.6) scale(.55)' fill='%23f4efe3' d='M32 6C21 18 10 27 10 38c0 7.5 5.8 13 12.8 13 3.8 0 6.8-1.8 8.4-4.4-.5 5.5-2.6 9.5-7.2 11.4h16c-4.6-1.9-6.7-5.9-7.2-11.4 1.6 2.6 4.6 4.4 8.4 4.4C48.2 51 54 45.5 54 38 54 27 43 18 32 6z'/%3E%3C/svg%3E" />
     <title>第二届Clown Major</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Anton&family=Montserrat:ital,wght@0,700;0,900;1,800;1,900&family=Noto+Sans+SC:wght@500;700;900&family=Rajdhani:wght@600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Asked for at once: found only by reading the styles, they would come a round trip later. -->
+    <link rel="preload" href="/src/fonts/round-figures.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/fonts/round-heavy.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/art/swirl.svg" as="image" type="image/svg+xml" />
   </head>
-  <body class="bg-[#040812] text-[#F8FAFC] antialiased selection:bg-[#00E5FF]/30">
+  <body class="bg-ink text-ivory antialiased selection:bg-gold/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -14,7 +14,6 @@ export const FX = {
   highlightHold: 650,
   payoutMs: 520,
   bubbleMs: 1700,
-  floatMs: 1400,
 } as const;
 
 /** What changed between the last state shown and this one, and when each beat plays. */

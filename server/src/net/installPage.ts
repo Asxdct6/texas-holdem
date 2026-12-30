@@ -1,7 +1,8 @@
 /**
  * The page every plain-HTTP visit gets once HTTPS is on: it first checks whether this device
  * already trusts the root (then forwards to the same address over https://), otherwise it walks
- * the player through installing the root on their device.
+ * the player through installing the root on their device. Nothing else is served over plain HTTP, so
+ * the game's look (client/src/index.css) is written out here.
  */
 export function renderInstallPage(opts: { fingerprint256?: string; caName?: string }): string {
   const fp = opts.fingerprint256;
@@ -16,43 +17,52 @@ export function renderInstallPage(opts: { fingerprint256?: string; caName?: stri
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#020617">
+<meta name="theme-color" content="#0f3b29">
 <title>Clown Major · 安装证书</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #e2e8f0; background: radial-gradient(circle at top, #064e3b 0%, #020617 60%) fixed; padding: 20px 16px 40px; }
-  main { max-width: 560px; margin: 0 auto; }
-  h1 { font-size: 20px; margin: 8px 0 4px; color: #fff; }
-  .logo { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 12px;
-    background: rgba(16,185,129,.15); border: 1px solid rgba(16,185,129,.3); color: #34d399; font-size: 24px; }
+  body { margin: 0; min-height: 100vh; padding: 20px 12px 40px; color: #a9b3ae;
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0f3b29 radial-gradient(115% 100% at 50% 44%, #17543a 0%, #0f3b29 58%, #0a2419 100%) fixed; }
+  main { max-width: 600px; margin: 0 auto; padding: 22px 18px 24px; border-radius: 20px; background: #27312f;
+    box-shadow: 0 6px 0 #0b1010, 0 22px 44px rgba(0,0,0,.42); }
+  .logo { display: block; width: 52px; }
+  h1 { margin: 12px 0 6px; font-size: 22px; line-height: 1.3; font-weight: 800; color: #f4efe3; }
   p { margin: 8px 0; }
-  .muted { color: #94a3b8; font-size: 13px; }
-  .status { margin: 16px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: rgba(15,23,42,.8); font-size: 14px; }
-  .status.ok { border-color: rgba(16,185,129,.5); color: #a7f3d0; }
-  .status.need { border-color: rgba(245,158,11,.45); color: #fde68a; }
-  .warn { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.4); color: #fecdd3; font-size: 14px; }
-  details { margin: 10px 0; border: 1px solid #1e293b; border-radius: 14px; background: rgba(15,23,42,.85); }
-  summary { cursor: pointer; padding: 12px 14px; font-weight: 600; color: #fff; list-style: none; }
+  .muted { font-size: 13px; }
+  .status, .warn { margin: 16px 0; padding: 11px 14px; border-radius: 12px; font-size: 14px; background: #161d1d; }
+  .status.ok { background: #1e3a2b; color: #86cda3; }
+  .status.need { background: #43331a; color: #e6a963; }
+  .warn { background: #4a241e; color: #f5a698; }
+  details { margin: 0 0 13px; border-radius: 16px; background: #161d1d; box-shadow: 0 5px 0 #0b1010; }
+  summary { cursor: pointer; padding: 12px 16px; border-radius: 16px; font-weight: 700; color: #f4efe3; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  summary::after { content: "展开"; float: right; font-weight: 400; font-size: 13px; color: #64748b; }
+  summary::after { content: "展开"; float: right; font-weight: 400; font-size: 13px; color: #a9b3ae; }
   details[open] summary::after { content: "收起"; }
-  details > div { padding: 0 14px 14px; }
-  ol { margin: 6px 0 10px; padding-left: 22px; }
-  li { margin: 6px 0; }
-  b { color: #fff; }
-  .btn { display: inline-block; margin: 6px 0 4px; padding: 10px 18px; border-radius: 12px; background: #059669; color: #fff;
-    font-weight: 600; text-decoration: none; border: 0; font-size: 15px; cursor: pointer; }
-  .btn.alt { background: #f59e0b; color: #0f172a; }
-  .btn:active { transform: scale(.98); }
-  code { font: 12px/1.5 ui-monospace, Menlo, monospace; word-break: break-all; color: #cbd5e1; }
-  .fp { margin-top: 18px; padding: 10px 12px; border-radius: 10px; border: 1px dashed #334155; }
+  details > div { padding: 0 16px 14px; }
+  ol { margin: 0; padding-left: 20px; }
+  li { margin: 8px 0; }
+  b { color: #f4efe3; }
+  .btn { display: inline-block; margin: 8px 0 4px; padding: 10px 18px 15px; border: 0; border-radius: 12px; background: #bf7b18;
+    box-shadow: inset 0 -5px 0 #7a4d0c; color: #fff; font: inherit; line-height: 20px; font-weight: 700; text-decoration: none;
+    text-shadow: 0 1px 1px rgba(0,0,0,.45); cursor: pointer; }
+  .btn.alt { background: #2e76a5; box-shadow: inset 0 -5px 0 #1b4b6b; }
+  .btn:active { transform: translateY(2px); }
+  :focus-visible { outline: 2px solid #f2b64e; outline-offset: 2px; }
+  code { font: 12px/1.6 ui-monospace, Menlo, monospace; word-break: break-all; color: #f4efe3; }
+  .fp { margin-top: 18px; padding: 10px 14px 12px; border-radius: 12px; background: #161d1d; }
 </style>
 </head>
 <body>
 <main>
-  <div class="logo">♠</div>
+  <svg class="logo" viewBox="-1 -1 66 72" aria-hidden="true">
+    <circle cx="32" cy="38" r="32" fill="#772a20"/>
+    <circle cx="32" cy="32" r="32" fill="#bd4839"/>
+    <circle cx="32" cy="32" r="27" fill="none" stroke="#f4efe3" stroke-width="10" stroke-dasharray="10.6" stroke-dashoffset="5.3"/>
+    <circle cx="32" cy="32" r="21" fill="#a03a2d"/>
+    <path transform="translate(16.6 16) scale(.48)" fill="#f4efe3" d="M32 6C21 18 10 27 10 38c0 7.5 5.8 13 12.8 13 3.8 0 6.8-1.8 8.4-4.4-.5 5.5-2.6 9.5-7.2 11.4h16c-4.6-1.9-6.7-5.9-7.2-11.4 1.6 2.6 4.6 4.4 8.4 4.4C48.2 51 54 45.5 54 38 54 27 43 18 32 6z"/>
+  </svg>
   <h1>先给这台设备装一次证书</h1>
   <p class="muted">本站用加密连接（HTTPS）。第一次在一台设备上打开时，需要装上并信任我们自己的根证书，之后两年内都不用再管（到期前会换新证书，到时再装一次）。这个证书只对本站地址有效，作用是让设备认出真的服务器，并加密传输。</p>
 

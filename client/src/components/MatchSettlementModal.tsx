@@ -1,6 +1,7 @@
-import type { CSSProperties } from "react";
-import { Bot, Crown, Flag, LogOut, RotateCcw, Trophy, X } from "lucide-react";
+import { Fragment, type CSSProperties } from "react";
+import { Bot, Flag, LogOut, RotateCcw, Trophy } from "lucide-react";
 import type { MatchHighlight, MatchSettlement } from "@holdem/shared";
+import { Dialog } from "./Dialog";
 
 interface MatchSettlementModalProps {
   settlement: MatchSettlement;
@@ -11,49 +12,36 @@ interface MatchSettlementModalProps {
   onClose: () => void;
 }
 
-const CONFETTI_PIECES = Array.from({ length: 24 }, (_, i) => {
-  const left = 4 + ((i * 37) % 92);
-  const cx = (i % 2 === 0 ? 1 : -1) * (20 + ((i * 19) % 70));
-  const cy = 140 + ((i * 23) % 130);
-  const rot = (i % 2 === 0 ? 1 : -1) * (220 + i * 35);
-  const delay = (i % 6) * 80;
-  const dur = 1600 + (i % 5) * 260;
-  const colors = [
-    "bg-amber-300",
-    "bg-slate-200",
-    "bg-emerald-300",
-    "bg-amber-400",
-    "bg-sky-300",
-    "bg-rose-300",
-  ];
-  return {
-    left,
-    cx,
-    cy,
-    rot,
-    delay,
-    dur,
-    color: colors[i % colors.length],
-    circle: i % 3 === 0,
-  };
-});
+const CONFETTI_COLORS = ["bg-gold-light", "bg-ivory", "bg-win", "bg-danger", "bg-call"];
 
-/** "本场之最": how each award is shown (the server picks who gets it and words the detail). */
-const HIGHLIGHT_META: Record<MatchHighlight["key"], { emoji: string; title: string }> = {
-  biggest_pot: { emoji: "💰", title: "最大底池" },
-  suckout: { emoji: "🍀", title: "天选之子" },
-  best_hand: { emoji: "🃏", title: "最大牌型" },
-  steals: { emoji: "🥷", title: "偷鸡王" },
-  streak: { emoji: "🔥", title: "最长连胜" },
-  aggressor: { emoji: "⚡", title: "火力最猛" },
-  worst_hand: { emoji: "💔", title: "最痛一手" },
+/** Falls to the left and right of the winner's name; behind it, if the name is that long. */
+const CONFETTI_PIECES = Array.from({ length: 18 }, (_, i) => ({
+  left: (i % 2 === 0 ? 3 : 73) + ((i * 7) % 24),
+  cx: (i % 4 < 2 ? 1 : -1) * (6 + ((i * 11) % 18)),
+  cy: 110 + ((i * 23) % 100),
+  rot: (i % 2 === 0 ? 1 : -1) * (200 + i * 30),
+  delay: (i % 6) * 90,
+  dur: 1500 + (i % 5) * 220,
+  color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+  circle: i % 3 === 0,
+}));
+
+/** "本场之最": what each award is called (the server picks who gets it and words the detail). */
+const HIGHLIGHT_TITLE: Record<MatchHighlight["key"], string> = {
+  biggest_pot: "最大底池",
+  suckout: "天选之子",
+  best_hand: "最大牌型",
+  steals: "偷鸡王",
+  streak: "最长连胜",
+  aggressor: "火力最猛",
+  worst_hand: "最痛一手",
 };
 
-function rankBadge(rank: number): string {
-  if (rank === 1) return "🥇 #1";
-  if (rank === 2) return "🥈 #2";
-  if (rank === 3) return "🥉 #3";
-  return `#${rank}`;
+/** The numbers that matter less than the net result; phones show them under the name instead. */
+const QUIET_CELL = "hidden whitespace-nowrap text-right text-muted sm:table-cell";
+
+function signed(n: number): string {
+  return n > 0 ? `+${n}` : `${n}`;
 }
 
 export function MatchSettlementModal({
@@ -95,391 +83,225 @@ export function MatchSettlementModal({
   const multiOut = outOrder.length > 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040812]/85 backdrop-blur-sm p-3">
-      <div
-        className={`relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[2px] border-2 border-[#FFFFFF] bg-[#081538]/95 ${
-          celebrate ? "fx-champion-pop shadow-[8px_8px_0_#D63232]" : "shadow-[8px_8px_0_#015FCC]"
-        }`}
-      >
-        {/* Confetti overlay ONLY when automatic bust / sole-survivor end */}
-        {celebrate && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-64 overflow-hidden">
-            {CONFETTI_PIECES.map((c, idx) => (
-              <span
-                key={idx}
-                className={`fx-confetti absolute top-2 ${
-                  c.circle ? "h-2.5 w-2.5 rounded-full" : "h-3.5 w-2 rounded-[1px]"
-                } ${c.color} border border-nb-ink`}
-                style={
-                  {
-                    left: `${c.left}%`,
-                    "--cx": `${c.cx}px`,
-                    "--cy": `${c.cy}px`,
-                    "--rot": `${c.rot}deg`,
-                    "--delay": `${c.delay}ms`,
-                    "--dur": `${c.dur}ms`,
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Header */}
+    <Dialog
+      title="终局结算"
+      subtitle={
+        // Long names wrap here instead of hiding why the match ended.
+        <span className="block whitespace-normal text-pretty">
+          共进行 {settlement.handCount} 局 ·{" "}
+          {settlement.reason === "last_survivor" && settlement.championName
+            ? `仅剩 ${settlement.championName} 存活`
+            : settlement.reason === "player_busted"
+              ? multiOut
+                ? `${outOrder.length} 人筹码归零出局`
+                : `${bustedNames || "有玩家"} 筹码归零出局`
+              : "房主停止了本场游戏"}
+        </span>
+      }
+      icon={celebrate ? <Trophy className="h-5 w-5" /> : <Flag className="h-5 w-5" />}
+      width="max-w-2xl"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn btn-plain">
+            关闭
+          </button>
+          {isHost ? (
+            <button type="button" onClick={onResetMatch} className="btn btn-gold">
+              <RotateCcw className="h-4 w-4" />
+              重置筹码 · 开始新一场
+            </button>
+          ) : (
+            <button type="button" onClick={onLeave} className="btn btn-plain">
+              <LogOut className="h-4 w-4 text-loss" />
+              离开房间
+            </button>
+          )}
+        </>
+      }
+    >
+      {/* The prize: a gold block when the match ended by itself, a plain one when the host stopped it. */}
+      {(winners.length > 0 || losers.length > 0) && (
         <div
-          className="relative z-20 flex items-center justify-between gap-2 border-b border-[#00E5FF]/35 bg-[#040812]/80 px-4 py-3 sm:px-5 sm:py-4"
+          className={`tile relative mb-5 overflow-hidden px-3.5 py-4 text-center text-[13px] tabular-nums short:flex short:items-center short:justify-between short:gap-6 short:py-3 short:text-left ${
+            celebrate
+              ? "fx-champion-pop bg-crown text-ivory/75 shadow-[0_5px_0_var(--color-crown-dark)]"
+              : "text-muted"
+          }`}
         >
-          <div className="flex min-w-0 items-center gap-3">
-            {celebrate ? (
-              <div className="p3r-skew flex h-11 w-11 shrink-0 items-center justify-center bg-[#00E5FF] text-[#040812] shadow-[3px_3px_0_#1E62D0]">
-                <Trophy className="p3r-unskew h-6 w-6" />
-              </div>
-            ) : (
-              <div className="p3r-skew flex h-10 w-10 shrink-0 items-center justify-center border border-[#1E62D0]/70 bg-[#0b1a36] text-[#00E5FF]">
-                <Flag className="p3r-unskew h-5 w-5" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <h2 className="p3r-display text-base sm:text-lg font-extrabold tracking-wide text-[#F8FAFC]">
-                {settlement.reason === "last_survivor"
-                  ? "本场决胜 · 终局结算"
-                  : settlement.reason === "player_busted"
-                    ? "玩家出局 · 终局结算"
-                    : "本场游戏已停止 · 终局结算"}
-              </h2>
-              <p className="text-xs text-[#7FA1C3]">
-                {settlement.reason === "last_survivor" && settlement.championName
-                  ? `仅剩 ${settlement.championName} 存活 · 共进行 ${settlement.handCount} 局`
-                  : settlement.reason === "player_busted"
-                    ? `${bustedNames || "有玩家"} 筹码归零出局 · 共进行 ${settlement.handCount} 局`
-                    : `房主停止了本场游戏 · 共进行 ${settlement.handCount} 局`}
+          {/* Confetti ONLY when automatic bust / sole-survivor end */}
+          {celebrate && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 short:inset-x-[36%]">
+              {CONFETTI_PIECES.map((c, idx) => (
+                <span
+                  key={idx}
+                  className={`fx-confetti absolute top-0 ${
+                    c.circle ? "h-2 w-2 rounded-full" : "h-3 w-2 rounded-[2px]"
+                  } ${c.color}`}
+                  style={
+                    {
+                      left: `${c.left}%`,
+                      "--cx": `${c.cx}px`,
+                      "--cy": `${c.cy}px`,
+                      "--rot": `${c.rot}deg`,
+                      "--delay": `${c.delay}ms`,
+                      "--dur": `${c.dur}ms`,
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
+
+          <div data-settlement-spotlight="winner" className="relative short:max-w-[60%] short:shrink-0">
+            <p className={celebrate ? "text-gold-light" : ""}>本场胜者</p>
+            <div className="mt-1 short:mt-0 short:flex short:items-baseline short:gap-3">
+              <p className="text-balance text-[1.75rem] font-bold leading-tight text-ivory wrap-anywhere short:text-2xl">
+                {winners.length > 1
+                  ? winners.map((w) => w.nickname).join("、")
+                  : primaryWinner.nickname}
+              </p>
+              <p className="disp mt-1 text-5xl leading-none text-gold-light [text-shadow:var(--cut)] short:mt-0 short:text-4xl">
+                {signed(primaryWinner.netProfit)}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭结算面板"
-            className="rounded-[2px] border border-transparent p-1.5 text-[#7FA1C3] transition-colors hover:border-[#00E5FF]/50 hover:bg-[#0b1a36] hover:text-[#00E5FF]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          <div className="relative mt-3 space-y-1 wrap-anywhere short:mt-0 short:text-right">
+            <p className="*:inline-block">
+              <span>最终筹码 {primaryWinner.finalChips} ·</span>{" "}
+              <span>
+                赢下 {primaryWinner.handsWon}/{primaryWinner.handsPlayed} 局
+              </span>
+            </p>
+            {losers.length > 0 && (
+              <p data-settlement-spotlight="loser">
+                {multiOut ? (
+                  <>
+                    先后出局：
+                    {/* The arrow stays with the name before it, so no line starts with one. */}
+                    {outOrder.map((r, i) => (
+                      <Fragment key={r.playerId}>
+                        <span className="inline-block">
+                          <span className="text-ivory">{r.nickname}</span>
+                          {i < outOrder.length - 1 && " →"}
+                        </span>{" "}
+                      </Fragment>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    {bustedRows.length > 0 ? "出局" : "垫底"}{" "}
+                    <span className="text-ivory">{losers.map((l) => l.nickname).join("、")}</span>{" "}
+                    <span className="text-loss">{signed(losers[0].netProfit)}</span>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
         </div>
+      )}
 
-        {/* Spotlights and table scroll together (landscape phones have little height). */}
-        <div className="relative z-20 min-h-0 flex-1 overflow-y-auto">
-          {/* Winner & Loser Dual Spotlight (with EXTRA emphasis on Losers) */}
-          {(winners.length > 0 || losers.length > 0) && (
-            <div className="relative z-20 mx-3 mt-3 grid grid-cols-1 gap-2.5 sm:mx-5 sm:mt-4 sm:grid-cols-2 sm:gap-3">
-              {/* Winner Spotlight (True P3R inverted white card + crimson hard offset shadow) */}
-              {primaryWinner && (
-                <div
-                  data-settlement-spotlight="winner"
-                  className="relative overflow-hidden border-2 border-[#FFFFFF] bg-[#FFFFFF] px-4 py-3 text-[#040812] shadow-[6px_6px_0_#D63232]"
-                >
-                  <span
-                    aria-hidden
-                    className="p3r-watermark pointer-events-none absolute -bottom-2 -right-2 text-5xl text-[#015FCC]/12"
-                  >
-                    WINNER
-                  </span>
-                  <div className="relative flex items-center justify-between gap-2">
-                    <span className="p3r-skew inline-flex items-center gap-1.5 bg-[#040812] px-2.5 py-0.5 text-[11px] font-black text-[#FFFFFF] shadow-[2px_2px_0_#C4001A]">
-                      <span className="p3r-unskew inline-flex items-center gap-1.5">
-                        <Crown className="h-3.5 w-3.5 text-[#3CE2FF]" />
-                        本场胜者
+      <table className="slabs text-left">
+        <thead className="hidden sm:table-header-group">
+          <tr className="[&>th:nth-child(n+3)]:text-right">
+            <th>排名</th>
+            <th>玩家</th>
+            <th>胜场</th>
+            <th>胜率</th>
+            <th>总带入</th>
+            <th>最终筹码</th>
+            <th>净盈亏</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const isMe = row.playerId === myPlayerId;
+            const winRow = isWinner(row);
+            const loseRow = isLoser(row);
+            const winRate =
+              row.handsPlayed > 0 ? Math.round((row.handsWon / row.handsPlayed) * 100) : 0;
+            return (
+              <tr
+                key={row.playerId}
+                data-settlement-role={loseRow ? "loser" : winRow ? "winner" : "normal"}
+                className={`sm:align-baseline ${winRow ? "is-top" : ""}`}
+              >
+                <td className={`disp ${winRow ? "text-gold-light" : "text-faint"}`}>{row.rank}</td>
+                <td className="w-full max-w-0">
+                  <div className="flex min-w-0 items-baseline gap-1.5 [&>.tag]:self-center">
+                    {row.isBot && <Bot className="h-3.5 w-3.5 shrink-0 self-center text-faint" />}
+                    <span className="min-w-0 truncate font-medium">{row.nickname}</span>
+                    {isMe && <span className="tag">你</span>}
+                    {winRow && (
+                      <span title="胜者" className="tag tag-gold">
+                        胜者
                       </span>
-                    </span>
-                    <span className="p3r-num text-xs font-bold text-[#015FCC]">
-                      {primaryWinner.handsWon}/{primaryWinner.handsPlayed} 胜
-                    </span>
-                  </div>
-                  <div className="relative mt-2 flex items-baseline justify-between gap-2">
-                    <div className="truncate text-lg font-black text-[#000000]">
-                      {winners.length > 1
-                        ? winners.map((w) => w.nickname).join("、")
-                        : primaryWinner.nickname}
-                    </div>
-                    <div className="p3r-num shrink-0 text-base font-black text-[#C4001A]">
-                      {primaryWinner.netProfit > 0
-                        ? `+${primaryWinner.netProfit}`
-                        : primaryWinner.netProfit}
-                    </div>
-                  </div>
-                  <div className="relative mt-0.5 text-[11px] font-semibold text-[#031F64]">
-                    最终筹码{" "}
-                    <span className="p3r-num font-black text-[#000000]">
-                      {primaryWinner.finalChips}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Loser Spotlight — crisp crimson/dark P3R contrast card */}
-              {losers.length > 0 && (
-                <div
-                  data-settlement-spotlight="loser"
-                  className="relative overflow-hidden border-2 border-[#FF2A54] bg-[#C4001A] px-4 py-3 text-[#FFFFFF] shadow-[6px_6px_0_#000000]"
-                >
-                  <span
-                    aria-hidden
-                    className="p3r-watermark pointer-events-none absolute -bottom-2 -right-2 text-5xl text-[#000000]/22"
-                  >
-                    DEFEAT
-                  </span>
-                  <div className="relative flex items-center justify-between gap-2">
-                    <span className="p3r-skew inline-flex items-center gap-1.5 bg-[#000000] px-2.5 py-0.5 text-[11px] font-black text-[#FFFFFF]">
-                      <span className="p3r-unskew inline-flex items-center gap-1.5">
-                        <span>🚻</span>
-                        {multiOut
-                          ? `淘汰出局 · ${outOrder.length} 人`
-                          : bustedRows.length > 0
-                            ? "本场败者 · 淘汰出局"
-                            : "本场败者 · 垫底"}
-                      </span>
-                    </span>
-                    {!multiOut && (
-                      <span className="p3r-num text-xs font-bold text-[#FFFFFF]/90">
-                        {losers[0].handsWon}/{losers[0].handsPlayed} 胜
+                    )}
+                    {loseRow && (
+                      <span
+                        title={row.finalChips <= 0 ? "败者·出局" : "败者·垫底"}
+                        className="tag"
+                      >
+                        {row.finalChips <= 0 ? "出局" : "垫底"}
                       </span>
                     )}
                   </div>
-                  {multiOut ? (
-                    <>
-                      <div className="relative mt-2 text-base font-black leading-snug text-[#FFFFFF]">
-                        {outOrder.map((r) => r.nickname).join(" → ")}
-                      </div>
-                      <div className="relative mt-0.5 text-[11px] text-[#FFFFFF]/85">
-                        按出局先后，最先出局的 {outOrder[0].nickname} 垫底
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="relative mt-2 flex items-baseline justify-between gap-2">
-                        <div className="truncate text-lg font-black text-[#FFFFFF]">
-                          {losers.map((l) => l.nickname).join("、")}
-                        </div>
-                        <div className="p3r-num shrink-0 text-base font-black text-[#FFFFFF]">
-                          {losers[0].netProfit > 0
-                            ? `+${losers[0].netProfit}`
-                            : losers[0].netProfit}
-                        </div>
-                      </div>
-                      <div className="relative mt-0.5 text-[11px] text-[#FFFFFF]/85">
-                        最终筹码{" "}
-                        <span className="p3r-num font-black text-[#FFFFFF]">
-                          {losers[0].finalChips}
-                        </span>
-                        {bustedRows.length > 0 && "（已归零阵亡）"}
-                      </div>
-                    </>
-                  )}
+                  {/* Phones: the quieter numbers go under the name. */}
+                  <div className="mt-0.5 text-xs text-muted *:inline-block sm:hidden">
+                    <span>筹码 {row.finalChips} ·</span> <span>带入 {row.totalBuyIn} ·</span>{" "}
+                    <span>
+                      胜 {row.handsWon}/{row.handsPlayed}
+                    </span>
+                  </div>
+                </td>
+                <td className={QUIET_CELL}>
+                  {row.handsWon}/{row.handsPlayed}
+                </td>
+                <td className={QUIET_CELL}>{winRate}%</td>
+                <td className={QUIET_CELL}>{row.totalBuyIn}</td>
+                <td className={QUIET_CELL}>{row.finalChips}</td>
+                <td
+                  className={`disp whitespace-nowrap text-right text-lg leading-5 max-sm:pl-0 ${
+                    row.netProfit > 0
+                      ? "text-win"
+                      : row.netProfit < 0
+                        ? "text-loss"
+                        : "text-muted"
+                  }`}
+                >
+                  {signed(row.netProfit)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {settlement.highlights && settlement.highlights.length > 0 && (
+        <section data-settlement-highlights className="mt-6">
+          <h3 className="disp text-lg">本场之最</h3>
+          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {settlement.highlights.map((h) => {
+              const title = HIGHLIGHT_TITLE[h.key];
+              if (!title) return null;
+              return (
+                <div key={h.key} className="slab min-w-0">
+                  <div className="text-xs text-muted">{title}</div>
+                  <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 truncate font-medium">{h.nickname}</span>
+                    {h.playerId === myPlayerId && <span className="tag">你</span>}
+                  </div>
+                  {/* Wide screens: into the padding on its right, so that the longest one stays on one line. */}
+                  <div className="mt-0.5 text-pretty text-xs leading-relaxed text-faint sm:-mr-2">
+                    {h.detail}
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* Rankings Table */}
-          <div className="relative p-3 sm:p-5">
-            <div className="overflow-x-auto border border-[#1E62D0]/55 bg-[#040812]/70">
-              <table className="w-full text-left text-xs sm:text-sm [&_td]:px-2 [&_td]:py-2 sm:[&_td]:px-3 sm:[&_td]:py-2.5 [&_th]:px-2 [&_th]:py-2 [&_th]:whitespace-nowrap sm:[&_th]:px-3 sm:[&_th]:py-2.5">
-                <thead className="p3r-display border-b border-[#00E5FF]/35 bg-[#0b1a36] text-[11px] tracking-wider text-[#7FA1C3]">
-                  <tr>
-                    <th>排名</th>
-                    <th>玩家</th>
-                    <th className="text-right">
-                      <span className="sm:hidden">筹码</span>
-                      <span className="hidden sm:inline">最终筹码</span>
-                    </th>
-                    <th className="hidden text-right sm:table-cell">总带入</th>
-                    <th className="text-right">
-                      <span className="sm:hidden">盈亏</span>
-                      <span className="hidden sm:inline">净盈亏</span>
-                    </th>
-                    <th className="text-right">
-                      <span className="sm:hidden">胜/局</span>
-                      <span className="hidden sm:inline">胜场/总场次</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E62D0]/25">
-                  {rows.map((row) => {
-                    const isMe = row.playerId === myPlayerId;
-                    const winRow = isWinner(row);
-                    const loseRow = isLoser(row);
-                    const winRate =
-                      row.handsPlayed > 0
-                        ? Math.round((row.handsWon / row.handsPlayed) * 100)
-                        : 0;
-                    return (
-                      <tr
-                        key={row.playerId}
-                        data-settlement-role={loseRow ? "loser" : winRow ? "winner" : "normal"}
-                        className={
-                          loseRow
-                            ? "border-l-4 border-l-[#FF2A54] bg-[#2a0714]/60"
-                            : winRow
-                              ? "border-l-4 border-l-[#00E5FF] bg-[#00E5FF]/10"
-                              : isMe
-                                ? "bg-[#1E62D0]/15"
-                                : "hover:bg-[#0b1a36]/55"
-                        }
-                      >
-                        <td className="p3r-num font-bold whitespace-nowrap">
-                          <span className={loseRow ? "text-[#FF2A54]" : winRow ? "text-[#00E5FF]" : "text-[#F8FAFC]"}>
-                            {rankBadge(row.rank)}
-                          </span>
-                        </td>
-                        <td className="max-w-0 w-full">
-                          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-[#F8FAFC]">
-                            {row.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-[#00E5FF]" />}
-                            <span
-                              className={`min-w-0 truncate ${
-                                loseRow ? "font-extrabold text-[#ffe4ea]" : winRow ? "font-extrabold text-[#F8FAFC]" : ""
-                              }`}
-                            >
-                              {row.nickname}
-                            </span>
-                            {isMe && (
-                              <span className="shrink-0 rounded-[2px] border border-[#00E5FF]/45 bg-[#1E62D0]/30 px-1.5 py-0.5 text-[10px] font-bold text-[#00E5FF]">
-                                你
-                              </span>
-                            )}
-                            {/* Phones: just the emblem; the words join from sm up. */}
-                            {winRow && (
-                              <span
-                                title="胜者"
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-[#00E5FF] px-1 py-0.5 text-[10px] font-black text-[#040812] sm:px-1.5"
-                              >
-                                👑<span className="hidden sm:inline"> 胜者</span>
-                              </span>
-                            )}
-                            {loseRow && (
-                              <span
-                                title={row.finalChips <= 0 ? "败者·出局" : "败者·垫底"}
-                                className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-[#FF2A54] px-1 py-0.5 text-[10px] font-black text-[#F8FAFC] sm:px-1.5"
-                              >
-                                🚻
-                                <span className="hidden sm:inline">
-                                  {row.finalChips <= 0 ? "败者·出局" : "败者·垫底"}
-                                </span>
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td
-                          className={`p3r-num text-right font-bold ${
-                            loseRow
-                              ? "text-[#FF2A54] font-black"
-                              : winRow
-                                ? "text-[#00E5FF]"
-                                : "text-[#F8FAFC]"
-                          }`}
-                        >
-                          {row.finalChips}
-                        </td>
-                        <td className="p3r-num hidden text-right text-[#7FA1C3] sm:table-cell">
-                          {row.totalBuyIn}
-                        </td>
-                        <td
-                          className={`p3r-num text-right font-extrabold whitespace-nowrap ${
-                            loseRow
-                              ? "text-[#FF2A54]"
-                              : row.netProfit > 0
-                                ? "text-[#00E5FF]"
-                                : row.netProfit < 0
-                                  ? "text-[#FF2A54]"
-                                  : "text-[#7FA1C3]"
-                          }`}
-                        >
-                          {row.netProfit > 0 ? `+${row.netProfit}` : row.netProfit}
-                        </td>
-                        <td className="p3r-num text-right text-[#F8FAFC]/85 whitespace-nowrap">
-                          {row.handsWon}/{row.handsPlayed}
-                          <span className="ml-1 hidden text-[11px] text-[#7FA1C3] sm:inline">({winRate}%)</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+              );
+            })}
           </div>
-
-          {settlement.highlights && settlement.highlights.length > 0 && (
-            <div data-settlement-highlights className="relative px-3 pb-3 sm:px-5 sm:pb-5">
-              <h3 className="p3r-display mb-2 text-xs font-bold tracking-wider text-[#7FA1C3] sm:text-sm">本场之最</h3>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {settlement.highlights.map((h) => {
-                  const meta = HIGHLIGHT_META[h.key];
-                  if (!meta) return null;
-                  const mine = h.playerId === myPlayerId;
-                  return (
-                    <div
-                      key={h.key}
-                      className={`border px-2.5 py-2 ${
-                        mine
-                          ? "border-[#00E5FF] bg-[#00E5FF]/10 shadow-[2px_2px_0_#00E5FF]"
-                          : "border-[#1E62D0]/45 bg-[#0b1a36]/85"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1 text-[11px] font-semibold text-[#7FA1C3]">
-                        <span className="text-base leading-none">{meta.emoji}</span>
-                        {meta.title}
-                      </div>
-                      <div className="mt-1 flex min-w-0 items-center gap-1 text-sm font-bold text-[#F8FAFC]">
-                        <span className="min-w-0 truncate">{h.nickname}</span>
-                        {mine && (
-                          <span className="shrink-0 rounded-[2px] border border-[#00E5FF]/45 bg-[#1E62D0]/30 px-1 text-[10px] font-bold text-[#00E5FF]">
-                            你
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] leading-snug text-[#7FA1C3]">{h.detail}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="relative z-20 flex flex-wrap items-center justify-end gap-2.5 border-t border-[#00E5FF]/35 bg-[#040812]/85 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="p3r-skew p3r-wipe border border-[#1E62D0]/70 bg-[#0b1a36] px-4 py-2 text-xs sm:text-sm font-bold text-[#F8FAFC] hover:border-[#FFFFFF]"
-          >
-            <span className="p3r-unskew inline-block">关闭</span>
-          </button>
-          {isHost ? (
-            <button
-              type="button"
-              onClick={onResetMatch}
-              style={{ "--wipe-color": "#FFFFFF", "--wipe-text": "#000000" } as React.CSSProperties}
-              className="p3r-skew p3r-wipe inline-flex items-center border border-[#3CE2FF] bg-[#3CE2FF] px-4 py-2 text-xs sm:text-sm font-black text-[#000000] shadow-[4px_4px_0_#C4001A]"
-            >
-              <span className="p3r-unskew inline-flex items-center gap-1.5">
-                <RotateCcw className="h-4 w-4" />
-                重置筹码 · 开始新一场
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onLeave}
-              style={{ "--wipe-color": "#FFFFFF", "--wipe-text": "#C4001A" } as React.CSSProperties}
-              className="p3r-skew p3r-wipe inline-flex items-center border border-[#FF2A54] bg-[#C4001A] px-4 py-2 text-xs sm:text-sm font-black text-[#FFFFFF] shadow-[4px_4px_0_#000000]"
-            >
-              <span className="p3r-unskew inline-flex items-center gap-1.5">
-                <LogOut className="h-4 w-4" />
-                离开房间
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+        </section>
+      )}
+    </Dialog>
   );
 }

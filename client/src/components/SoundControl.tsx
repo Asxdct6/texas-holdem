@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Volume1, Volume2, VolumeX } from "lucide-react";
 import { sfx } from "../utils/sound";
 
@@ -36,13 +36,12 @@ export function useSoundSettings(): SoundSettings {
   };
 }
 
-export function VolumeIcon({ s, className }: { s: SoundSettings; className?: string }) {
-  if (s.muted || s.volume === 0) return <VolumeX className={`${className} text-[#FF2A54]`} />;
-  if (s.volume < 0.5) return <Volume1 className={`${className} text-[#00E5FF]`} />;
-  return <Volume2 className={`${className} text-[#00E5FF]`} />;
+function VolumeIcon({ s }: { s: SoundSettings }) {
+  const Icon = s.muted || s.volume === 0 ? VolumeX : s.volume < 0.5 ? Volume1 : Volume2;
+  return <Icon className="h-4 w-4" />;
 }
 
-/** Mute toggle + volume slider (used in the header popover and the phone menu). */
+/** Mute toggle + volume slider, in the ⋯ menu. */
 export function VolumeSlider({ s }: { s: SoundSettings }) {
   const pct = Math.round((s.muted ? 0 : s.volume) * 100);
   return (
@@ -52,9 +51,9 @@ export function VolumeSlider({ s }: { s: SoundSettings }) {
         onClick={s.toggleMute}
         aria-label={s.muted ? "开启音效" : "静音"}
         title={s.muted ? "开启音效" : "静音"}
-        className="rounded-[2px] border border-transparent p-1.5 hover:border-[#00E5FF]/40 hover:bg-[#0b1a36]"
+        className="btn btn-icon p-1.5"
       >
-        <VolumeIcon s={s} className="h-4 w-4" />
+        <VolumeIcon s={s} />
       </button>
       <input
         type="range"
@@ -64,9 +63,10 @@ export function VolumeSlider({ s }: { s: SoundSettings }) {
         value={pct}
         onChange={(e) => s.setVolume(Number(e.target.value) / 100)}
         aria-label="音量"
-        className="p3r-slider min-w-0 flex-1 cursor-pointer"
+        style={{ "--fill": `${pct}%` } as CSSProperties}
+        className="range min-w-0 flex-1 cursor-pointer"
       />
-      <span className="p3r-num w-9 text-right font-mono text-xs tabular-nums text-[#7FA1C3]">{pct}%</span>
+      <span className="w-9 text-right text-xs tabular-nums text-muted">{pct}%</span>
     </div>
   );
 }

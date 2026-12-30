@@ -1,10 +1,11 @@
 import { useState, type CSSProperties } from "react";
 import { Bot, Coffee, Crown, Eye, LogOut, Sparkles, Trophy, WifiOff, UserX } from "lucide-react";
-import type { PublicPlayerView } from "@holdem/shared";
+import type { PlayerColor, PublicPlayerView } from "@holdem/shared";
 import { PlayingCard } from "./PlayingCard";
 import { Enter } from "./fx/Enter";
 import { RollingNumber } from "./fx/RollingNumber";
-import { colorStyle } from "../theme";
+import { NO_COLOR, colorStyle } from "../theme";
+import { Emoji } from "./Emoji";
 import { serverNow } from "../net";
 
 export interface SeatMotion {
@@ -18,7 +19,7 @@ export interface SeatMotion {
   revealDelay: number;
   /** When the winning-hand highlight lands (showdown). */
   emphasisDelay: number;
-  /** When this seat's stack starts counting to its new value. */
+  /** When the pot reaches this seat, if it won: its stack starts counting to the new value. */
   chipsDelay: number;
 }
 
@@ -54,6 +55,10 @@ interface SeatBadgeProps {
   onKick?: (playerId: string) => void;
   /** An empty seat you may move to (between hands). */
   onSit?: () => void;
+  /** Your own hand is named beside the table: no need for it on the plate, too. */
+  hintBeside?: boolean;
+  /** No room for your own cards to be bigger than the others'. */
+  low?: boolean;
 }
 
 export function SeatBadge({
@@ -80,40 +85,36 @@ export function SeatBadge({
   onSelect,
   onKick,
   onSit,
+  hintBeside = false,
+  low = false,
 }: SeatBadgeProps) {
   if (!player) {
     const size = compact ? "w-20 sm:w-28 short:w-20 px-2 py-1.5" : "w-24 sm:w-34 short:w-24 px-3 py-2.5 short:py-1.5";
-    const look = "p3r-chamfer-sm border border-dashed text-center text-xs sm:text-sm short:text-xs font-medium transition-colors";
+    const look = "rounded-xl bg-black/16 text-center text-xs font-medium transition-colors sm:text-sm short:text-xs";
     if (onSit) {
       return (
         <button
           type="button"
           onClick={onSit}
           title={`换到 ${seatIndex + 1} 号座位`}
-          className={`${size} ${look} border-[#00E5FF]/45 bg-[#081428]/70 text-[#7FA1C3] hover:border-[#00E5FF] hover:bg-[#1E62D0]/25 hover:text-[#F8FAFC]`}
+          className={`${size} ${look} text-ivory/80 hover:bg-black/30 hover:text-ivory`}
         >
           空位 {seatIndex + 1}
-          <span className="block text-[10px] font-normal text-[#00E5FF]/85">点击换座</span>
+          <span className="block text-[10px] font-normal text-gold-light">点击换座</span>
         </button>
       );
     }
-    return (
-      <div className={`${size} ${look} border-[#7FA1C3]/25 bg-[#040812]/60 text-[#7FA1C3]/75`}>
-        空位 {seatIndex + 1}
-      </div>
-    );
+    return <div className={`${size} ${look} text-ivory/45`}>空位 {seatIndex + 1}</div>;
   }
 
   const isFolded = player.status === "folded" || player.status === "sitting_out";
+  /** Out of this hand: what is on the seat fades, the nameplate itself stays solid. */
+  const dimmed = isFolded && !(player.showCards && player.holeCards?.length);
+  /** On a gold or red plate everything is white. */
+  const lit = isActive || isWinner;
+  const tone = (cls: string) => (lit ? "text-white" : cls);
   const best = isWinner ? player.bestCards : undefined;
   const wonBB = isWinner ? winAmount / Math.max(1, bigBlind) : 0;
-  const winGlowClass = !isWinner
-    ? ""
-    : wonBB >= 25
-      ? "winner-glow-big border-[#00E5FF] bg-[#0B1A36]/95"
-      : wonBB >= 8
-        ? "winner-glow border-[#00E5FF] bg-[#0B1A36]/90"
-        : "winner-glow-soft border-[#00E5FF]/85 bg-[#0B1A36]/90";
 
   const dealStyle = (idx: number): CSSProperties | undefined =>
     motion.dealFrom
@@ -124,26 +125,27 @@ export function SeatBadge({
         } as CSSProperties)
       : undefined;
   const dealFx = motion.animate && motion.dealFrom ? "fx-deal" : null;
+  const hasAvatar = Boolean(player.avatar || player.color);
+  /** Labels on the plate's top edge: centred, but clear of the avatar on a phone's narrow plate. */
+  const edgeLabelCls = `fx-fade-up absolute z-10 whitespace-nowrap ${
+    hasAvatar ? "left-5 sm:left-1/2 sm:-translate-x-1/2" : "left-1/2 -translate-x-1/2"
+  }`;
 
   return (
     <div
-      className={`relative flex flex-col items-center transition-[opacity,filter] duration-300 ${
+      className={`relative flex flex-col items-center ${
         // Landscape phones: your cards sit beside your nameplate, saving the table's height.
         isSelf ? "short:flex-row short:gap-1.5" : ""
-      } ${
-        isFolded && !(player.showCards && player.holeCards?.length)
-          ? "p3r-folded"
-          : isFolded
-            ? "opacity-90"
-            : "opacity-100"
       }`}
     >
       {/* Hole cards */}
       {/* Fixed height (the tallest thing it can hold), so a seat never changes size when cards
           are dealt, folded or turned over: the table layout around it stays put. */}
       <div
-        className={`mb-1 flex items-center justify-center gap-1 ${
-          isSelf ? "h-26 sm:h-31 short:mb-0 short:h-17 tight:h-20" : "h-13 sm:h-20 short:-mb-2 short:h-13"
+        className={`seat-cards mb-1 flex items-center justify-center ${
+          !isSelf && player.holeCards?.length ? "fan-open" : "fan"
+        } ${
+          isSelf && !low ? "h-26 sm:h-31 short:mb-0 short:h-17 tight:h-20" : "h-13 sm:h-20 short:-mb-2 short:h-13"
         }`}
       >
         {player.holeCards && player.holeCards.length > 0 ? (
@@ -160,9 +162,9 @@ export function SeatBadge({
             >
               <PlayingCard
                 card={c}
-                size={isSelf ? "lg" : "reveal"}
+                size={isSelf && !low ? "lg" : "reveal"}
                 highlight={Boolean(best?.includes(c))}
-                dimmed={Boolean(best && !best.includes(c))}
+                dimmed={dimmed || Boolean(best && !best.includes(c))}
                 emphasisDelayMs={motion.emphasisDelay}
                 fourColor={fourColor}
               />
@@ -181,278 +183,173 @@ export function SeatBadge({
         ) : null}
       </div>
 
-      {/* Player nameplate (asymmetric P3R layered polygon HUD) */}
+      {/* Player nameplate */}
       <div
+        data-pop={onSelect ? "emotes" : undefined}
         role={onSelect ? "button" : undefined}
         tabIndex={onSelect ? 0 : undefined}
         title={onSelect ? (isSelf ? "发表情" : `和 ${player.nickname} 互动`) : undefined}
         onClick={onSelect}
         onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && onSelect() : undefined}
-        style={
-          isWinner
-            ? {
-                transitionDelay: `${motion.emphasisDelay}ms`,
-                animationDelay: `${motion.emphasisDelay}ms`,
-              }
-            : undefined
-        }
-        className={`relative isolate ${
-          compact && !isSelf
-            ? "w-[108px] sm:w-36 short:w-24 px-2 sm:px-2.5 py-1.5 pt-2"
-            : "w-30 sm:w-44 short:w-28 px-3 py-2 pt-2.5 short:px-2 short:py-1.5"
-        } transition-[transform,filter] duration-200 ${onSelect ? "cursor-pointer" : ""}`}
+        style={isWinner ? { transitionDelay: `${motion.emphasisDelay}ms` } : undefined}
+        className={`seat relative ${
+          compact && !isSelf ? "is-compact w-[min(6.75rem,28vw)] sm:w-40 short:w-26" : "w-30 sm:w-48 short:w-28"
+        } ${onSelect ? "cursor-pointer" : ""} ${
+          isActive ? `is-active ${countdown?.urgent ? "is-urgent" : ""}` : isWinner ? "is-won" : dimmed ? "is-out" : ""
+        }`}
       >
-        {/* Red / Cobalt asymmetric offset polygon underlay */}
-        <span
-          aria-hidden
-          className={`pointer-events-none absolute inset-0 -z-20 translate-x-[-4px] translate-y-[4px] transition-colors ${
-            isActive
-              ? countdown?.urgent
-                ? "bg-[#FF2A54]"
-                : "bg-[#C4001A]"
-              : isWinner
-                ? "bg-[#C4001A]"
-                : isSelf
-                  ? "bg-[#015FCC]"
-                  : "bg-[#02060F]"
-          }`}
-          style={{
-            clipPath: "polygon(0 6px, 100% 0, calc(100% - 10px) 100%, 4px 100%)",
-          }}
-        />
-        {/* Main asymmetric glass polygon surface */}
-        <span
-          aria-hidden
-          className={`p3r-glass pointer-events-none absolute inset-0 -z-10 border-t-2 border-l-2 transition-colors ${
-            isActive
-              ? countdown?.urgent
-                ? "border-[#FF2A54] bg-[#2a0714]/92 active-turn-urgent"
-                : "border-[#F8FAFC] bg-[#031F64]/95 active-turn-glow"
-              : isWinner
-                ? `border-[#00E5FF] bg-[#015FCC]/90 ${winGlowClass}`
-                : isSelf
-                  ? "border-[#00E5FF] bg-[#081538]/92"
-                  : "border-[#7FA1C3]/65 bg-[#040812]/90"
-          }`}
-          style={{
-            clipPath: "polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)",
-          }}
-        />
-        {/* 2px white/cyan right-edge tactical accent polyline */}
-        <svg
-          viewBox="0 0 100 60"
-          preserveAspectRatio="none"
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 h-full w-full"
-        >
-          <polyline
-            points="0,59 90,59 99,1"
-            fill="none"
-            stroke={
-              isActive
-                ? countdown?.urgent
-                  ? "#FF2A54"
-                  : "#00E5FF"
-                : isWinner
-                  ? "#F8FAFC"
-                  : isSelf
-                    ? "#00E5FF"
-                    : "#7FA1C3"
-            }
-            strokeWidth="2"
-            opacity={isActive || isWinner || isSelf ? "0.95" : "0.45"}
-          />
-        </svg>
-        {/* 5px crisp corner crosshair tick */}
-        <span
-          aria-hidden
-          className={`pointer-events-none absolute -top-[2px] -left-[2px] h-1.5 w-1.5 ${
-            isActive && countdown?.urgent ? "bg-[#FF2A54]" : "bg-[#F8FAFC]"
-          }`}
-        />
-        {/* Top dynamic countdown energy bar */}
         {isActive && countdown && <CountdownBar key={countdown.deadline} clock={countdown} />}
         {isWinner && (
           <span
-            style={{ animationDelay: `${motion.emphasisDelay}ms` }}
-            className={`fx-fade-up p3r-skew absolute left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap border border-[#000000] bg-[#FFFFFF] font-black text-[#000000] shadow-[3px_3px_0_#C4001A] ${
-              wonBB >= 25
-                ? "-top-[19px] px-2.5 py-px text-xs sm:text-[13px]"
-                : "-top-4 px-2 py-px text-[10px] sm:text-[11px]"
-            }`}
+            // Not before the pot gets here: the chips would land on the number.
+            style={{ animationDelay: `${motion.chipsDelay}ms` }}
+            className={`${edgeLabelCls} seat-won disp inline-flex items-center gap-1 tabular-nums`}
           >
-            <span className="p3r-unskew gap-1">
-              <Trophy className={`text-[#C4001A] ${wonBB >= 25 ? "h-3.5 w-3.5" : "h-3 w-3"}`} />
-              <span className="p3r-display tabular-nums">
-                {wonBB >= 25 && winAmount > 0 ? `暴赢 +${winAmount}` : "WIN"}
-              </span>
-            </span>
+            <Trophy className="h-[0.8em] w-[0.8em]" strokeWidth={2.6} />
+            {/* A phone's narrow plate has no room for the word next to the host's kick button. */}
+            {wonBB >= 25 && <span className={isSelf ? "" : "hidden sm:inline short:hidden"}>暴赢</span>}
+            {winAmount > 0 ? `+${winAmount}` : "获胜"}
           </span>
         )}
-        {/* Avatar on the corner: sharp chamfered tactical frame */}
-        {(player.avatar || player.color) && (
-          <span
-            aria-hidden
-            className="p3r-chamfer-sm absolute -left-2 -top-2 z-10 flex h-6 w-6 items-center justify-center border bg-[#040812] text-[13px] font-bold leading-none text-[#F8FAFC] shadow-[2px_2px_0_#02060F]"
-            style={{ borderColor: colorStyle(player.color).accent }}
-          >
-            {player.avatar ?? [...player.nickname][0]}
-          </span>
-        )}
+        {/* Landscape phones: the hand hint needs that corner, and you know who you are. */}
+        <SeatFace
+          name={player.nickname}
+          avatar={player.avatar}
+          color={player.color}
+          className={isSelf ? "short:hidden" : ""}
+        />
         {!isWinner && isSelf && handHint && !player.handName && !isFolded && (
           <span
             key={handHint}
-            className="fx-fade-up p3r-chamfer-sm absolute -top-4 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap border border-[#00E5FF]/80 bg-[#081428] px-2 py-px text-[10px] font-bold text-[#00E5FF] shadow-[2px_2px_0_#02060F] sm:text-[11px]"
+            // Computers show it in the column beside the table.
+            className={`${edgeLabelCls} -top-3.5 rounded-lg bg-well px-2.5 py-0.5 text-[11px] font-medium leading-4 text-gold-light sm:text-xs sm:leading-4 ${
+              hintBeside ? "hidden" : ""
+            }`}
           >
             {handHint}
           </span>
         )}
+        {canKick && onKick && (
+          <button
+            type="button"
+            title="移出房间"
+            aria-label={`把 ${player.nickname} 移出房间`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onKick(player.playerId);
+            }}
+            // On the corner, so the row under it never shifts.
+            className="absolute -right-3 -top-3.5 z-10 rounded-full bg-hover p-1.5 text-ivory shadow-[0_3px_0_#1c2523] transition-colors hover:bg-danger"
+          >
+            <UserX className="h-3.5 w-3.5" />
+          </button>
+        )}
         {/* Fixed height: the dealer button (20px) is taller than the name, and it moves every hand. */}
-        <div className="flex h-5 items-center justify-between gap-0.5 sm:gap-1">
-          <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
+        <div className="seat-top flex h-5 items-center justify-between gap-1 transition-opacity duration-300">
+          <div className="flex min-w-0 items-center gap-1">
             {player.isHost && (
-              <Crown className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-400" />
+              <span title="房主" className="shrink-0">
+                <Crown className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${tone("text-gold-light")}`} />
+              </span>
             )}
             {player.llmProvider ? (
-              <span
-                title={`${player.nickname}（大模型 API 玩家）`}
-                className="shrink-0"
-              >
+              <span title={`${player.nickname}（大模型 API 玩家）`} className="shrink-0">
                 <Sparkles
-                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${
+                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${tone(
                     player.llmProvider === "claude"
-                      ? "text-orange-400"
+                      ? "text-[#d98a5f]"
                       : player.llmProvider === "openai"
-                        ? "text-emerald-400"
-                        : "text-sky-400"
-                  }`}
+                        ? "text-[#6fb99a]"
+                        : "text-[#7fa6dc]",
+                  )}`}
                 />
               </span>
             ) : (
               player.isBot &&
               !player.nickname.startsWith("BOT-") && (
-                <Bot className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-cyan-400" />
+                <Bot className={`h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5 ${tone("text-muted")}`} />
               )
             )}
-            <span className="truncate text-[11px] sm:text-sm short:text-xs font-bold tracking-tight sm:tracking-normal text-[#F8FAFC]">
+            <span className="seat-name truncate text-xs font-medium sm:text-sm short:text-xs">
               {player.nickname}
             </span>
             {player.guest && (
               <span
                 title="用公共账号进来的，昵称是自己填的"
-                className="shrink-0 rounded bg-slate-700/90 px-1 text-[9px] font-medium leading-4 text-slate-300"
+                className="shrink-0 rounded bg-white/12 px-1 text-[9px] font-medium leading-4 text-ivory/80"
               >
                 游客
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex shrink-0 items-center gap-1">
             {/* Away / showing cards: icons, not word tags, so the name keeps its room. */}
             {player.away && (
-              <span title="暂离中：自动过牌/弃牌，下局暂不发牌">
-                <Coffee className="h-3.5 w-3.5 text-amber-300" />
+              <span title="暂离中：自动过牌/弃牌，下局不参加">
+                <Coffee className={`h-3.5 w-3.5 ${tone("text-warn")}`} />
               </span>
             )}
             {player.showCards && (
               <span title={isSelf && player.holeCards?.length ? "已亮牌 / 本局结束后亮牌" : "主动亮牌"}>
-                <Eye className="h-3.5 w-3.5 text-sky-300" />
+                <Eye className={`h-3.5 w-3.5 ${tone("text-gold-light")}`} />
               </span>
             )}
             {player.leaving ? (
               <span title="已离开，本局结束后离座">
-                <LogOut className="h-3.5 w-3.5 text-slate-400" />
+                <LogOut className={`h-3.5 w-3.5 ${tone("text-muted")}`} />
               </span>
             ) : (
               !player.connected && (
                 <span title="已断线，等待重连">
-                  <WifiOff className="h-3.5 w-3.5 text-rose-400" />
+                  <WifiOff className={`h-3.5 w-3.5 ${tone("text-loss")}`} />
                 </span>
               )
             )}
-            {isDealer && (
-              <span
-                title="庄家按钮 (Dealer)"
-                className="p3r-skew inline-flex h-4 w-4 sm:h-5 sm:w-5 shrink-0 items-center justify-center border border-[#000000] bg-[#FFFFFF] shadow-[2px_2px_0_#C4001A]"
-              >
-                <span className="p3r-unskew p3r-display text-[10px] sm:text-[11px] font-black leading-none text-[#000000]">
-                  D
-                </span>
-              </span>
-            )}
             {isSB && (
-              <span className="p3r-skew border border-[#3CE2FF] bg-[#015FCC] px-1 py-0.5 font-mono text-[9px] font-black leading-none text-[#FFFFFF]">
-                <span className="p3r-unskew">SB</span>
+              <span title="小盲" className="token">
+                SB
               </span>
             )}
             {isBB && (
-              <span className="p3r-skew border border-[#FFFFFF] bg-[#FFFFFF] px-1 py-0.5 font-mono text-[9px] font-black leading-none text-[#000000] shadow-[1px_1px_0_#C4001A]">
-                <span className="p3r-unskew">BB</span>
+              <span title="大盲" className="token token-bb">
+                BB
               </span>
             )}
-            {canKick && onKick && (
-              <button
-                type="button"
-                title="移出房间"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onKick(player.playerId);
-                }}
-                // Compact nameplates have no room for it in the row: it sits on the corner.
-                className={
-                  compact && !isSelf
-                    ? "p3r-chamfer-sm absolute -right-2 -top-2 z-10 border border-[#FF2A54]/70 bg-[#040812] p-1 text-[#FF2A54] shadow-[2px_2px_0_#02060F] hover:bg-[#FF2A54] hover:text-[#F8FAFC]"
-                    : "ml-0.5 p-0.5 text-[#7FA1C3] hover:bg-[#FF2A54]/20 hover:text-[#FF2A54]"
-                }
-              >
-                <UserX className="h-3.5 w-3.5" />
-              </button>
+            {isDealer && (
+              <span title="庄家" className="token token-d">
+                D
+              </span>
             )}
           </div>
         </div>
 
-        <div className="mt-1 flex items-center justify-between gap-1 border-t border-[#F8FAFC]/25 pt-1 text-xs sm:text-sm short:text-xs pr-1">
+        <div className="seat-well relative mt-0.5 flex h-5 items-center justify-between gap-1.5 transition-opacity duration-300 sm:h-7 short:h-5">
           <RollingNumber
             value={player.chips}
             delayMs={motion.chipsDelay}
             durationMs={isWinner ? 700 : 400}
-            className="font-mono text-sm sm:text-base short:text-sm font-extrabold tabular-nums text-[#F8FAFC]"
+            className={`seat-stack disp tabular-nums ${player.chips >= 10_000 ? "!text-base sm:!text-lg short:!text-base" : ""}`}
           />
           {player.handName ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-bold text-[#00E5FF]">
-              {player.handName}
-            </span>
+            <span className={`seat-status font-semibold ${isWinner ? "" : "text-ivory"}`}>{player.handName}</span>
           ) : pendingLabel ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-semibold italic text-[#00E5FF] animate-pulse">
-              {pendingLabel}…
-            </span>
+            <span className={`seat-status animate-pulse ${tone("text-gold-light")}`}>{pendingLabel}…</span>
           ) : isActive && player.llmProvider ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-semibold italic text-[#00E5FF] animate-pulse">
-              API 思考中…
-            </span>
+            <span className="seat-status animate-pulse">思考中…</span>
           ) : player.leaving ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-[#7FA1C3]">
-              已离开
-            </span>
+            <span className="seat-status">已离开</span>
           ) : player.away ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-amber-300">
-              暂离中
-            </span>
+            <span className={`seat-status ${tone("text-warn")}`}>暂离中</span>
           ) : player.chips <= 0 && player.status === "sitting_out" ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-bold text-[#FF2A54]">
-              已出局
-            </span>
+            <span className="seat-status text-loss">已出局</span>
           ) : equity !== undefined ? (
             <span
               key={equity}
               title={`胜率 ${equity}%：全下后赢下底池的机会（按大家都看得到的牌算）`}
               style={{ "--delay": `${equityDelay}ms` } as CSSProperties}
-              className={`fx-fade-up shrink-0 whitespace-nowrap border px-1 text-[10px] sm:text-xs short:text-[10px] font-extrabold tabular-nums ${
-                equity >= 50
-                  ? "border-[#00E5FF]/60 bg-[#00E5FF]/15 text-[#00E5FF]"
-                  : equity >= 20
-                    ? "border-[#7FA1C3]/50 bg-[#040812]/70 text-[#F8FAFC]"
-                    : "border-[#FF2A54]/60 bg-[#FF2A54]/15 text-[#FF2A54]"
+              className={`fx-fade-up shrink-0 whitespace-nowrap rounded-md px-1.5 text-[11px] font-semibold tabular-nums sm:text-xs short:text-[11px] ${
+                equity >= 50 ? "bg-[#21432f] text-win" : equity >= 20 ? "bg-hover text-ivory" : "bg-[#54271f] text-loss"
               }`}
             >
               {/* Small nameplates: just the number. */}
@@ -460,13 +357,51 @@ export function SeatBadge({
               {equity}%
             </span>
           ) : player.lastAction ? (
-            <span className="truncate text-[10px] sm:text-xs short:text-[10px] font-medium text-[#7FA1C3]">
-              {player.lastAction}
+            <span
+              className={`seat-status ${player.lastAction.includes("All-in") ? `font-semibold ${tone("text-loss")}` : ""}`}
+            >
+              {
+                // "加注至 120" may only break before 至, so on a narrow plate it reads 加注.
+                player.lastAction.replace("加注至 ", "加注\u200b至\u00a0")
+              }
             </span>
           ) : null}
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The disc on a nameplate. Computers: before the name. Phones: on the plate's corner, so no room is
+ * taken from the name, and only for who chose an avatar or a colour.
+ */
+export function SeatFace({
+  name,
+  avatar,
+  color,
+  className = "",
+}: {
+  name: string;
+  avatar?: string;
+  color?: PlayerColor;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={`seat-face ${avatar || color ? "" : "max-sm:hidden short:hidden"} ${
+        color && !avatar ? "text-ink" : ""
+      } ${className}`}
+      style={{ "--own": color ? colorStyle(color).accent : NO_COLOR } as CSSProperties}
+    >
+      {avatar ? (
+        <Emoji>{avatar}</Emoji>
+      ) : (
+        // "BOT-猫入" and "AI-Claude" would all be a B or an A.
+        [...name.replace(/^(BOT|AI)-(?=.)/, "")][0]
+      )}
+    </span>
   );
 }
 
@@ -492,11 +427,8 @@ function CountdownBar({ clock }: { clock: TurnClock }) {
     Math.round(Math.min(clock.totalMs, Math.max(0, clock.totalMs - (clock.deadline - serverNow())))),
   );
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-[3px] overflow-hidden bg-[#040812]">
-      <div
-        className={`h-full w-full origin-left ${clock.urgent ? "bg-[#FF2A54]" : "bg-[#00E5FF]"}`}
-        style={{ animation: `turn-clock ${clock.totalMs}ms linear -${elapsedMs}ms forwards` }}
-      />
+    <div className="seat-clock">
+      <div style={{ animation: `turn-clock ${clock.totalMs}ms linear -${elapsedMs}ms forwards` }} />
     </div>
   );
 }

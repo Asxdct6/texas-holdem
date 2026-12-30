@@ -12,18 +12,20 @@ import {
   Bot,
   Check,
   Coffee,
-  Coins,
   Copy,
   Ellipsis,
   Eye,
   Film,
   Flag,
-  GripHorizontal,
+  GripVertical,
   History,
   LogOut,
   PaintBucket,
   Palette,
+  PanelBottom,
+  PanelRight,
   Pause,
+  PictureInPicture2,
   Play,
   Plus,
   Minus,
@@ -36,6 +38,8 @@ import {
   Trophy,
   Wifi,
   WifiOff,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import type {
   ActionType,
@@ -52,9 +56,11 @@ import type {
   RoomLedgerView,
   RoomStateView,
 } from "@holdem/shared";
-import { PlayingCard } from "./PlayingCard";
+import { Dialog } from "./Dialog";
+import { LogText, PlayingCard } from "./PlayingCard";
 import { chipUnitFor, raiseGrid } from "./betSizing";
 import { SeatBadge, type SeatMotion, type TurnClock } from "./SeatBadge";
+import { TableStats } from "./TableStats";
 import { Enter } from "./fx/Enter";
 import { Haptic } from "./Haptic";
 import { RollingNumber } from "./fx/RollingNumber";
@@ -79,9 +85,10 @@ import {
   showEmote,
   useEmoteThrottle,
 } from "./Emotes";
-import { colorStyle, leaderColor, withAlpha } from "../theme";
+import { DEFAULT_COLOR, colorStyle, leaderColor } from "../theme";
 import { sfx } from "../utils/sound";
 import { buzz, useTurnAlert, useWakeLock } from "../utils/attention";
+import { useClickAway } from "../utils/clickAway";
 import { VolumeSlider, useSoundSettings } from "./SoundControl";
 import { chipIntensity, useTableSounds } from "./fx/useTableSounds";
 import { serverNow } from "../net";
@@ -184,26 +191,69 @@ const SEAT_LAYOUTS: Record<number, Array<[number, number]>> = {
     [91, 47],
     [84, 76],
   ],
+  // The board of a portrait phone goes between the upper two of each side: keep that gap open.
   9: [
     [50, 88],
-    [18, 78],
-    [9, 53],
-    [14, 23],
-    [36, 10],
-    [64, 10],
-    [86, 23],
-    [91, 53],
-    [82, 78],
+    [16, 80],
+    [9, 55.5],
+    [14, 22],
+    [35, 10],
+    [65, 10],
+    [86, 22],
+    [91, 55.5],
+    [84, 80],
   ],
 };
 
+/** With the floating panel in the lower right corner, only two seats fit on that side. */
+const CORNER_LAYOUTS: Record<number, Array<[number, number]>> = {
+  ...SEAT_LAYOUTS,
+  8: [
+    [50, 88],
+    [16, 76],
+    [9, 47],
+    [19, 17],
+    [47, 10],
+    [73, 11],
+    [91, 47],
+    [86, 76],
+  ],
+  9: [
+    [50, 88],
+    [16, 80],
+    [9, 50],
+    [14, 20],
+    [35, 10],
+    [54, 10],
+    [74, 10],
+    [91, 50],
+    [87, 80],
+  ],
+};
+/** The floating panel at its tallest (on your turn), and how far it hangs from the corner. */
+const FLOAT_TALL = 202;
+const FLOAT_MARGIN = 16;
+
+/** Nine seats on a landscape phone: three down each side need the table's whole height. */
+const NINE_SEATS_LOW: Array<[number, number]> = [
+  [50, 88],
+  [15, 81],
+  [9, 48],
+  [14, 10],
+  [36, 10],
+  [64, 10],
+  [86, 10],
+  [91, 48],
+  [85, 81],
+];
+
 const STREET_LABELS: Record<RoomStateView["street"], string> = {
   waiting: "等待开局",
-  preflop: "翻前 (Pre-Flop)",
-  flop: "翻牌圈 (Flop)",
-  turn: "转牌圈 (Turn)",
-  river: "河牌圈 (River)",
-  showdown: "摊牌结算 (Showdown)",
+  preflop: "翻牌前",
+  flop: "翻牌",
+  turn: "转牌",
+  river: "河牌",
+  showdown: "摊牌",
 };
 
 const DECK_COLOR_KEY = "holdem_four_color_v1";
@@ -226,7 +276,7 @@ const PANEL_MODE_KEY = "holdem_panel_mode_v1";
 const PANEL_FLOAT_POS_KEY = "holdem_panel_float_pos_v1";
 /** The floating panel's width (px), set by dragging its left edge. */
 const PANEL_FLOAT_WIDTH_KEY = "holdem_panel_float_width_v1";
-const FLOAT_WIDTH_DEFAULT = 500;
+const FLOAT_WIDTH_DEFAULT = 460;
 const FLOAT_WIDTH_MIN = 440;
 const FLOAT_WIDTH_MAX = 720;
 
@@ -235,6 +285,8 @@ type PanelMode = "float" | "bottom" | "right";
 /** Screens the action panel docks beside the table by default: wide ones and landscape phones. */
 const DOCK_QUERY =
   "(min-width: 1024px), (orientation: landscape) and (min-width: 768px), (orientation: landscape) and (min-width: 640px) and (max-height: 600px)";
+/** Tablets and computers, where plates and figures are bigger (the `roomy` variant in index.css). */
+const ROOMY_QUERY = "(min-width: 40rem) and (min-height: 601px)";
 /** Narrower than this, the panel always sits under the table (no room beside it, nor to float). */
 const WIDE_QUERY = "(min-width: 640px)";
 /** Computers (a mouse or trackpad): the panel floats by default, covering a corner of the felt. */
@@ -295,31 +347,44 @@ const PRE_ACTION_LABELS: Record<PreAction["kind"], string> = {
   call_any: "跟任何注",
 };
 
+interface MenuItem {
+  key: string;
+  icon: LucideIcon;
+  label: string;
+  run: () => unknown;
+  danger?: boolean;
+}
+
 type Rect = { x: number; y: number; w: number; h: number };
 
-/** Half the size of a bet on the table (chips + amount), plus a little air. */
-const BET_HALF = { w: 28, h: 12 };
+/** Half the size of a bet on the table (chips + amount), plus a little air; bigger where there is room. */
+const BET_HALF_SMALL = { w: 30, h: 13 };
+const BET_HALF_LARGE = { w: 40, h: 16 };
+type Half = typeof BET_HALF_SMALL;
 
-function betOverlaps(p: Point, r: Rect): boolean {
-  return (
-    p.x + BET_HALF.w > r.x &&
-    p.x - BET_HALF.w < r.x + r.w &&
-    p.y + BET_HALF.h > r.y &&
-    p.y - BET_HALF.h < r.y + r.h
-  );
+/** How far a bet may move from its usual spot to find a free one, nearest first. */
+const BET_NUDGES: Point[] = [];
+for (let y = -120; y <= 120; y += 4) {
+  for (let x = -240; x <= 240; x += 4) BET_NUDGES.push({ x, y });
+}
+BET_NUDGES.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+
+function betOverlaps(p: Point, half: Half, r: Rect): boolean {
+  return p.x + half.w > r.x && p.x - half.w < r.x + r.w && p.y + half.h > r.y && p.y - half.h < r.y + r.h;
 }
 
 /**
  * Where a seat's bet sits: just outside the seat block, on the way to the middle of the table.
- * If that lands on the board, the pot row or the host buttons (narrow screens), it moves to the
- * nearest spot that covers neither those nor any seat.
+ * If that lands on the board, the pot row, the host buttons, a seat or another seat's bet (narrow
+ * screens), it moves to the nearest free spot.
  */
 function betSpot(
   seat: Rect,
   deck: Point,
-  middle: Rect[],
-  seats: Rect[],
+  taken: Rect[],
+  otherBets: Rect[],
   area: { w: number; h: number },
+  half: Half,
 ): Point {
   const center = { x: seat.x + seat.w / 2, y: seat.y + seat.h / 2 };
   const dx = deck.x - center.x;
@@ -331,35 +396,30 @@ function betSpot(
     Math.abs(ux) > 1e-6 ? seat.w / 2 / Math.abs(ux) : Infinity,
     Math.abs(uy) > 1e-6 ? seat.h / 2 / Math.abs(uy) : Infinity,
   );
-  const along = Math.min(exit + 22, dist * 0.8);
+  // Clear of the seat whichever way it lies: a bet is wider than it is tall.
+  const clear = Math.abs(ux) * half.w + Math.abs(uy) * half.h + 8;
+  const along = Math.min(exit + clear, dist * 0.8);
   const spot = { x: center.x + ux * along, y: center.y + uy * along };
-  if (!middle.some((r) => betOverlaps(spot, r))) return spot;
-  const blocked = [...middle, ...seats];
-  let best: Point | null = null;
-  let bestD = Infinity;
-  for (let gy = -120; gy <= 120; gy += 4) {
-    for (let gx = -120; gx <= 120; gx += 4) {
-      const d = gx * gx + gy * gy;
-      if (d >= bestD) continue;
-      const c = { x: spot.x + gx, y: spot.y + gy };
+  const nearestFree = (rects: Rect[]): Point | undefined => {
+    for (const n of BET_NUDGES) {
+      const c = { x: spot.x + n.x, y: spot.y + n.y };
       if (
-        c.x >= BET_HALF.w &&
-        c.x <= area.w - BET_HALF.w &&
-        c.y >= BET_HALF.h &&
-        c.y <= area.h - BET_HALF.h &&
-        !blocked.some((r) => betOverlaps(c, r))
-      ) {
-        best = c;
-        bestD = d;
-      }
+        c.x >= half.w &&
+        c.x <= area.w - half.w &&
+        c.y >= half.h &&
+        c.y <= area.h - half.h &&
+        !rects.some((r) => betOverlaps(c, half, r))
+      )
+        return c;
     }
-  }
-  return best ?? spot;
+  };
+  return nearestFree([...taken, ...otherBets]) ?? nearestFree(taken) ?? spot;
 }
 
-/** Empty board slot, same box as a card of that size. */
-// The exact size of the card that lands in each (PlayingCard's sm/md), so the board row keeps its
-// height from the first card to the river.
+/**
+ * An empty place on the board: the exact size of the card that lands in it (PlayingCard's sm/md),
+ * so the row keeps its height from the first card to the river.
+ */
 const BOARD_SLOT = {
   sm: "w-12 h-17 sm:w-14 sm:h-20 short:w-12 short:h-17",
   md: "w-15 h-22 sm:w-20 sm:h-28 short:w-12 short:h-17",
@@ -409,7 +469,7 @@ function fitCenter(
 /** Keyboard hint on a button, shown only where there is a mouse/trackpad. */
 function Kbd({ k }: { k: string }) {
   return (
-    <kbd className="ml-1.5 hidden rounded border border-current/35 px-1 py-px align-middle font-mono text-[10px] leading-none opacity-70 pointer-fine:inline-block">
+    <kbd className="ml-1 hidden rounded-md bg-black/25 px-1.5 py-1 font-sans text-[10px] font-semibold leading-none opacity-70 pointer-fine:inline-block">
       {k}
     </kbd>
   );
@@ -434,7 +494,12 @@ function sameGeometry(a: TableGeometry | null, b: TableGeometry): boolean {
       return false;
   }
   return (
-    r(a.width) === r(b.width) && r(a.height) === r(b.height) && pt(a.pot, b.pot) && pt(a.deck, b.deck)
+    r(a.width) === r(b.width) &&
+    r(a.height) === r(b.height) &&
+    pt(a.pot, b.pot) &&
+    pt(a.deck, b.deck) &&
+    pt(a.beyond, b.beyond) &&
+    r(a.underBoard) === r(b.underBoard)
   );
 }
 
@@ -495,20 +560,14 @@ export function PokerTableView({
   const [emotesMuted, setEmotesMuted] = useState(loadEmotesMuted);
   const [emoteNotice, setEmoteNotice] = useState<string>();
   const emoteAllowed = useEmoteThrottle();
-  // Same split as the header: its wide row (xl, not a landscape phone) has room for the emote button.
-  const xlScreen = useMedia("(min-width: 1280px)");
   const landscapePhone = useMedia("(orientation: landscape) and (max-height: 600px)");
-  const wideHeader = xlScreen && !landscapePhone;
-  // The felt takes the chip leader's colour (muted), fading over when the lead changes hands.
-  const feltColor = feltFollow ? leaderColor(state.players) : "emerald";
+  const columnFits = useMedia("(min-width: 1200px) and (min-height: 601px)");
+  const xlScreen = useMedia("(min-width: 1280px)");
+  // The felt takes the chip leader's colour, fading over when the lead changes hands.
+  const feltColor = feltFollow ? leaderColor(state.players) : DEFAULT_COLOR;
   const feltStyle = useMemo(() => {
-    const c = colorStyle(feltColor);
-    return {
-      "--felt-c": c.felt[0],
-      "--felt-m": c.felt[1],
-      "--felt-e": c.felt[2],
-      borderColor: withAlpha(c.accent, 0.28),
-    } as CSSProperties;
+    const [center, middle, edge] = colorStyle(feltColor).felt;
+    return { "--felt-c": center, "--felt-m": middle, "--felt-e": edge } as CSSProperties;
   }, [feltColor]);
   const [copied, setCopied] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -542,6 +601,21 @@ export function PokerTableView({
   const [floatByDefault, setFloatByDefault] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia(DESKTOP_QUERY).matches : true,
   );
+  // Default: floating on computers (it covers a corner of the felt, which a big screen can spare);
+  // on phones and tablets, beside the table where there is room, else under it: floating there
+  // would sit on your own seat.
+  const effectiveMode: PanelMode = !canFloat
+    ? "bottom"
+    : (panelMode ?? (floatByDefault ? "float" : dockByDefault ? "right" : "bottom"));
+
+  /**
+   * Computers: what the header says elsewhere goes into a column of blocks beside the table. With the
+   * action panel on the other side too, only a wide screen has room for both.
+   */
+  const sideColumn = columnFits && (xlScreen || effectiveMode !== "right");
+  /** The open log goes where the column is empty; in a low window, over the right side of the table. */
+  const highWindow = useMedia("(min-height: 760px)");
+  const logInColumn = sideColumn && highWindow;
   const [floatOffset, setFloatOffset] = useState<{ x: number; y: number }>(() => {
     try {
       const raw = localStorage.getItem(PANEL_FLOAT_POS_KEY);
@@ -596,7 +670,7 @@ export function PokerTableView({
     const header = headerRef.current;
     const left = headerLeftRef.current;
     const right = headerRightRef.current;
-    if (!header || !left || !right || right.offsetWidth === 0) return; // wide header showing
+    if (!header || !left || !right) return setFoldHeader(false); // the column is there instead
     const hs = getComputedStyle(header);
     const room = header.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
     const gap = parseFloat(getComputedStyle(right).columnGap) || 0;
@@ -614,7 +688,7 @@ export function PokerTableView({
     const ro = new ResizeObserver(measureHeader);
     ro.observe(header);
     return () => ro.disconnect();
-  }, [measureHeader]);
+  }, [measureHeader, sideColumn]);
   /** Folded away: laid out (to be measured) but out of the flow and invisible. */
   const foldedCls = foldHeader ? " invisible absolute" : "";
   /**
@@ -762,12 +836,18 @@ export function PokerTableView({
     return Math.max(0, Math.ceil((state.turnDeadline - nowMs) / 1000));
   }, [state.turnDeadline, nowMs]);
 
+  // The floating panel where it belongs, in the lower right corner: the seats make room for it (at
+  // its tallest, so they stay put when it grows on your turn). Moved elsewhere, it is on its own.
+  const panelInCorner =
+    effectiveMode === "float" && !landscapePhone && Math.hypot(floatOffset.x, floatOffset.y) < 12;
+
   // Build clockwise seat list rotated so `me` is at index 0 (bottom center)
   const seatSlots = useMemo(() => {
     const max = Math.max(2, Math.min(9, state.config.maxPlayers));
     const anchorSeat = me?.seatIndex ?? 0;
     const bySeat = new Map(state.players.map((p) => [p.seatIndex, p]));
-    const preset = SEAT_LAYOUTS[max];
+    const preset =
+      max === 9 && landscapePhone ? NINE_SEATS_LOW : (panelInCorner ? CORNER_LAYOUTS : SEAT_LAYOUTS)[max];
 
     const slots: Array<{
       seatIndex: number;
@@ -787,7 +867,7 @@ export function PokerTableView({
       });
     }
     return slots;
-  }, [state.config.maxPlayers, state.players, me?.seatIndex]);
+  }, [state.config.maxPlayers, state.players, me?.seatIndex, landscapePhone, panelInCorner]);
 
   const winAmountByPlayer = useMemo(() => {
     const map = new Map<string, number>();
@@ -830,6 +910,8 @@ export function PokerTableView({
   const centerRef = useRef<HTMLDivElement>(null);
   const [centerFit, setCenterFit] = useState({ s: 1, dy: 0 });
   const seatEls = useRef(new Map<number, HTMLDivElement>());
+  /** Seats with chips in front of them, earliest first. */
+  const betOrder = useRef<number[]>([]);
   const [geom, setGeom] = useState<TableGeometry | null>(null);
   const [, setResizeTick] = useState(0);
   useEffect(() => {
@@ -837,6 +919,7 @@ export function PokerTableView({
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setResizeTick((t) => t + 1));
     ro.observe(el);
+    if (mainAreaRef.current) ro.observe(mainAreaRef.current);
     return () => ro.disconnect();
   }, []);
   useLayoutEffect(() => {
@@ -851,10 +934,20 @@ export function PokerTableView({
       w: r.width,
       h: r.height,
     });
-    // Things in the middle of the felt that bets must not cover.
+    const outer = mainAreaRef.current?.getBoundingClientRect() ?? box;
+    const beyond = { x: outer.right - box.right, y: outer.bottom - box.bottom };
+    // Where no bet may lie: the pot and the board, and the floating panel in its corner.
     const middle = [...el.querySelectorAll<HTMLElement>("[data-fx-avoid]")]
       .map((n) => local(n.getBoundingClientRect()))
       .filter((r) => r.w > 0 && r.h > 0);
+    const boardBottom = Math.max(0, ...middle.map((r) => r.y + r.h));
+    if (panelInCorner)
+      middle.push({
+        x: box.width + beyond.x - FLOAT_MARGIN - floatWidth,
+        y: box.height + beyond.y - FLOAT_MARGIN - FLOAT_TALL,
+        w: floatWidth,
+        h: FLOAT_TALL,
+      });
     const seatRects = [...seatEls.current].map(
       ([seat, node]) => [seat, local(node.getBoundingClientRect())] as const,
     );
@@ -880,18 +973,24 @@ export function PokerTableView({
       if (fit.s !== centerFit.s || fit.dy !== centerFit.dy) setCenterFit(fit);
     }
     const seats: Record<number, SeatGeometry> = {};
-    for (const [seat, r] of seatRects) {
+    const taken = [...middle, ...seatRects.map(([, r]) => r)];
+    // Bets are placed in the order they were made, so a later one never moves those already out.
+    // The order outlives the bets: they start from the same spots when they are swept to the pot.
+    const live = state.players.filter((p) => p.currentBet > 0).map((p) => p.seatIndex);
+    if (live.length > 0) {
+      betOrder.current = [...new Set([...betOrder.current.filter((s) => live.includes(s)), ...live])];
+    }
+    const rank = (seat: number) => (betOrder.current.includes(seat) ? betOrder.current.indexOf(seat) : 99);
+    const bets: Rect[] = [];
+    const half = window.matchMedia(ROOMY_QUERY).matches ? BET_HALF_LARGE : BET_HALF_SMALL;
+    for (const [seat, r] of [...seatRects].sort(([a], [b]) => rank(a) - rank(b))) {
+      const bet = betSpot(r, deck, taken, bets, area, half);
+      if (rank(seat) < 99) bets.push({ x: bet.x - half.w, y: bet.y - half.h, w: 2 * half.w, h: 2 * half.h });
       seats[seat] = {
         center: { x: r.x + r.w / 2, y: r.y + r.h / 2 },
         width: r.w,
         height: r.h,
-        bet: betSpot(
-          r,
-          deck,
-          middle,
-          seatRects.map(([, q]) => q),
-          area,
-        ),
+        bet,
       };
     }
     let pot = { x: deck.x, y: box.height * 0.42 };
@@ -899,7 +998,9 @@ export function PokerTableView({
       const r = potRef.current.getBoundingClientRect();
       pot = { x: r.left - box.left + r.width / 2, y: r.top - box.top + r.height / 2 };
     }
-    const next: TableGeometry = { width: box.width, height: box.height, seats, pot, deck };
+    const own = seatRects.find(([seat]) => seat === me?.seatIndex)?.[1];
+    const underBoard = (own ? own.y : box.height) - boardBottom;
+    const next: TableGeometry = { width: box.width, height: box.height, seats, pot, deck, beyond, underBoard };
     setGeom((prev) => (sameGeometry(prev, next) ? prev : next));
   });
   useEffect(() => {
@@ -925,10 +1026,15 @@ export function PokerTableView({
   };
 
   const narrowTable = (geom?.width ?? window.innerWidth) < 560;
-  // Below this the pot row's pills drop their long words (the street's English name, the pause
-  // toggle's label), so the row never wraps onto a second line when the street or the pot changes.
+  /** A short window with the panel along its bottom: your own cards are as small as everyone's. */
+  const lowTable = !narrowTable && !landscapePhone && geom !== null && geom.height < 500;
+  // Below this the pause button in the pot row is just its icon, so the row stays narrow.
   const compactPills = (geom?.width ?? window.innerWidth) < 760;
   const boardSize = narrowTable ? "sm" : "md";
+  // Seven to nine players round a narrow table leave room for the pot only: anything beside it would
+  // shrink the board as the pot grows. The cards tell the street, and pausing is in the ⋯ menu.
+  const potOnly = narrowTable && state.config.maxPlayers >= 7;
+  const waiting = state.street === "waiting";
   const handInProgress =
     state.street === "preflop" ||
     state.street === "flop" ||
@@ -938,6 +1044,34 @@ export function PokerTableView({
     Math.ceil((geom?.seats[seatIndex]?.height ?? 116) / 2) + 2;
   const seatHalfWidth = (seatIndex: number) =>
     Math.ceil((geom?.seats[seatIndex]?.width ?? 120) / 2) + 4;
+  /** Where a seat's centre goes: never off the table, nor under the panel in its corner. */
+  const seatPlace = ({ seatIndex, xPct, yPct }: (typeof seatSlots)[number], offset: number): CSSProperties => {
+    const own = seatIndex === me?.seatIndex;
+    const halfW = seatHalfWidth(seatIndex);
+    const halfH = seatHalfHeight(seatIndex);
+    let x = `${xPct}%`;
+    let y = `${yPct}%`;
+    if (panelInCorner && geom) {
+      if (own) {
+        // Left of the panel, but no further than a third of the way in.
+        const taken = floatWidth + FLOAT_MARGIN + 8 + halfW - geom.beyond.x;
+        x = `max(36%, min(${x}, calc(100% - ${Math.round(taken)}px)))`;
+      } else if (xPct > 75) {
+        // Above it, one over the other: `above` counts from the lowest seat on that side.
+        const above = seatSlots.length - 1 - offset;
+        const taken = FLOAT_TALL + FLOAT_MARGIN + 8 + halfH - geom.beyond.y + above * (2 * halfH + 8);
+        y = `min(${y}, calc(100% - ${Math.round(taken)}px))`;
+      }
+    }
+    return {
+      // Side seats stay fully on screen on narrow phones.
+      left: `clamp(${halfW}px, ${x}, calc(100% - ${halfW}px))`,
+      // Your own seat sits on the bottom edge: it is the tallest block (big cards).
+      // The others never reach past the table's top or bottom edge (short screens), with room above
+      // for a winner's raised cards.
+      ...(own ? { bottom: "0.5%" } : { top: `clamp(${halfH + 6}px, ${y}, calc(100% - ${halfH}px))` }),
+    };
+  };
 
   // At showdown, the main pot winner's five cards light up on the board.
   const boardBest = useMemo(() => {
@@ -999,6 +1133,8 @@ export function PokerTableView({
       // ignore
     }
   };
+
+  useClickAway("menu", menuOpen, () => setMenuOpen(false));
 
   /** Opens the emote panel; with a player, ready to throw something at them. */
   const openEmotes = (target: string | null = null) => {
@@ -1204,23 +1340,37 @@ export function PokerTableView({
   const showSizing = Boolean(
     avail && !preActionExecuting && !isAway && (avail.canBet || avail.canRaise),
   );
-  const resultLines = state.showdownResults?.map((res, idx) => {
+  const resultLines = (state.showdownResults ?? []).map((res, idx) => {
     const names = res.winnerIds
       .map((id) => state.players.find((p) => p.playerId === id)?.nickname ?? id)
       .join("、");
     return (
-      <div key={`res-${idx}`} className="tabular-nums">
-        {state.showdownResults!.length > 1 ? (idx === 0 ? "主池：" : `边池${idx}：`) : "WINNER // "}
-        <span className="font-extrabold text-[#00E5FF]">{names}</span>{" "}
-        <span className="font-mono font-bold text-[#F8FAFC]">(+{res.potAmount})</span>
-        {res.winningHandName ? (
-          <span className="ml-1.5 border border-[#00E5FF]/40 bg-[#1E62D0]/30 px-1.5 py-px text-[11px] font-bold text-[#00E5FF]">
-            {res.winningHandName}
-          </span>
-        ) : null}
+      <div key={`res-${idx}`} className="tabular-nums text-muted">
+        {state.showdownResults!.length > 1 && `${idx === 0 ? "主池" : `边池 ${idx}`}：`}
+        <span className="font-semibold text-gold-light">{names}</span>{" "}
+        {/* In one piece: after a long name it takes a line of its own. */}
+        <span className="inline-block">
+          {res.winnerIds.length > 1 ? "平分 " : "赢得 "}
+          <span className="font-semibold text-ivory">{res.potAmount}</span>
+          {res.winningHandName ? ` · ${res.winningHandName}` : null}
+        </span>
       </div>
     );
   });
+
+  const sidePots =
+    state.street !== "showdown" && state.pots.length > 1 ? (
+      <span className="tabular-nums text-ivory/70">
+        主池 <span className="font-semibold text-ivory">{state.pots[0].amount}</span>
+        <span className="ml-2.5">边池</span>{" "}
+        <span className="font-semibold text-ivory">
+          {state.pots
+            .slice(1)
+            .map((pot) => pot.amount)
+            .join(" · ")}
+        </span>
+      </span>
+    ) : null;
 
   const eligibleNextCount = state.players.filter(
     (p) =>
@@ -1236,8 +1386,8 @@ export function PokerTableView({
     ? canModifyBetweenHands && isHost && eligibleNextCount < 2
       ? "你已暂离游戏，当前可用玩家不足 2 人，点击「回到游戏」即可继续"
       : me?.status === "playing"
-        ? "你已暂离：本局自动过牌/弃牌，下局不再发牌"
-        : "你已暂离游戏，下局暂不发牌"
+        ? "你已暂离：本局自动过牌/弃牌，下局不参加"
+        : "你已暂离，下局不参加"
     : me && me.chips <= 0 && me.status === "sitting_out"
       ? state.config.allowRebuy
         ? foldHeader
@@ -1253,7 +1403,7 @@ export function PokerTableView({
         : state.street === "showdown"
           ? state.phase === "paused"
             ? "已暂停自动开局，等待房主点击下一局"
-            : "本局结束，即将自动开始下一局…"
+            : "即将自动开始下一局…"
           : state.activeSeat !== null
             ? `等待 ${
                 state.players.find((p) => p.seatIndex === state.activeSeat)?.nickname ?? "玩家"
@@ -1291,36 +1441,29 @@ export function PokerTableView({
     };
   }, []);
 
-  // Default: floating on computers (it covers a corner of the felt, which a big screen can spare);
-  // on phones and tablets, beside the table where there is room, else under it: floating there
-  // would sit on your own seat.
-  const effectiveMode: PanelMode = !canFloat
-    ? "bottom"
-    : (panelMode ?? (floatByDefault ? "float" : dockByDefault ? "right" : "bottom"));
-
-  // Keep the floating panel inside the visible table area after viewport resizes.
-  useEffect(() => {
-    if (effectiveMode !== "float") return;
-    const clamp = () => {
-      const area = mainAreaRef.current?.getBoundingClientRect();
-      const box = panelRef.current?.getBoundingClientRect();
-      if (!area || !box) return;
-      let dx = 0;
-      let dy = 0;
-      if (box.left < area.left + 8) dx += area.left + 8 - box.left;
-      if (box.right > area.right - 8) dx += area.right - 8 - box.right;
-      if (box.top < area.top + 8) dy += area.top + 8 - box.top;
-      if (box.bottom > area.bottom - 8) dy += area.bottom - 8 - box.bottom;
-      if (dx !== 0 || dy !== 0) {
-        setFloatOffset((prev) => ({
-          x: Math.round(prev.x + dx),
-          y: Math.round(prev.y + dy),
-        }));
-      }
+  // How far the floating panel can go from its corner (16px in) without leaving the table area. The
+  // panel is far taller on your turn, so this follows both sizes. Only where it is shown is held
+  // inside; where you put it is kept, and it goes back there once it is small again.
+  const [floatRoom, setFloatRoom] = useState({ x: Infinity, y: Infinity });
+  useLayoutEffect(() => {
+    const area = mainAreaRef.current;
+    const box = panelRef.current;
+    if (effectiveMode !== "float" || !area || !box || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const x = Math.max(0, area.clientWidth - box.offsetWidth - 24);
+      const y = Math.max(0, area.clientHeight - box.offsetHeight - 24);
+      setFloatRoom((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
     };
-    window.addEventListener("resize", clamp);
-    return () => window.removeEventListener("resize", clamp);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(area);
+    ro.observe(box);
+    return () => ro.disconnect();
   }, [effectiveMode]);
+  const floatAt = {
+    x: Math.min(4, Math.max(-floatRoom.x, floatOffset.x)),
+    y: Math.min(4, Math.max(-floatRoom.y, floatOffset.y)),
+  };
 
   const selectPanelMode = (next: PanelMode) => {
     setPanelMode(next);
@@ -1390,8 +1533,8 @@ export function PokerTableView({
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      origX: floatOffset.x,
-      origY: floatOffset.y,
+      origX: floatAt.x,
+      origY: floatAt.y,
       minDx: area.left + 8 - box.left,
       maxDx: area.right - 8 - box.right,
       minDy: area.top + 8 - box.top,
@@ -1441,7 +1584,7 @@ export function PokerTableView({
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         Boolean(el?.isContentEditable);
-      if (typing || showSettings || showLedger || showReplays || showSettlement) return;
+      if (typing || document.querySelector('[aria-modal="true"]')) return;
       if (!avail || preActionExecuting || actionsLocked || isAway) return;
       const key = e.key.toLowerCase();
       const canSize = avail.canBet || avail.canRaise;
@@ -1469,11 +1612,9 @@ export function PokerTableView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  /** Highlight on the button whose request is in flight. */
-  const pendingRing = (...types: ActionType[]) =>
-    pending && types.includes(pending.type)
-      ? " !opacity-100 ring-2 ring-[#F8FAFC] animate-pulse"
-      : "";
+  /** The button whose request is in flight: held down, while the others fade. */
+  const pendingCls = (...types: ActionType[]) =>
+    pending && types.includes(pending.type) ? " !opacity-100 animate-pulse [--lip:2px]" : "";
   const emptySeatCount = Math.max(0, state.config.maxPlayers - state.players.length);
   const hasBots = state.players.some((p) => p.isBot);
   const canRebuyNow =
@@ -1481,38 +1622,42 @@ export function PokerTableView({
     me &&
     (canModifyBetweenHands ||
       (me.status !== "playing" && me.status !== "allin"));
+  /** Out of chips: 补码 is the way back in, so it stands out. */
+  const needsChips = Boolean(canRebuyNow && me && me.chips <= 0);
 
-
-  const gridRootClass =
-    effectiveMode === "right"
-      ? "grid h-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] bg-[#040812] text-[#F8FAFC] select-none"
-      : effectiveMode === "bottom"
-        ? "grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-[#040812] text-[#F8FAFC] select-none"
-        : "grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)] bg-[#040812] text-[#F8FAFC] select-none";
+  const gridRootClass = `grid h-full select-none bg-ink text-ivory ${
+    sideColumn
+      ? effectiveMode === "right"
+        ? "grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)]"
+        : effectiveMode === "bottom"
+          ? "grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]"
+          : "grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
+      : effectiveMode === "right"
+        ? "grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]"
+        : effectiveMode === "bottom"
+          ? "grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto]"
+          : "grid-cols-1 grid-rows-[auto_minmax(0,1fr)]"
+  }`;
 
   const modeSwitcher = canFloat ? (
-    <div
-      onPointerDown={(e) => e.stopPropagation()}
-      className="inline-flex shrink-0 items-center border border-[#7FA1C3]/40 bg-[#040812]/90 p-0.5 text-[11px]"
-    >
+    <div className="seg shrink-0" onPointerDown={(e) => e.stopPropagation()}>
       {(
         [
-          { key: "float", label: "浮动" },
-          { key: "bottom", label: "下边" },
-          { key: "right", label: "右边" },
+          { key: "float", label: "操作面板浮动", icon: PictureInPicture2 },
+          { key: "bottom", label: "操作面板放下边", icon: PanelBottom },
+          { key: "right", label: "操作面板放右边", icon: PanelRight },
         ] as const
       ).map((item) => (
         <button
           key={item.key}
           type="button"
+          title={item.label}
+          aria-label={item.label}
+          aria-pressed={effectiveMode === item.key}
           onClick={() => selectPanelMode(item.key)}
-          className={`px-1.5 py-0.5 font-semibold transition ${
-            effectiveMode === item.key
-              ? "bg-[#00E5FF] font-extrabold text-[#040812]"
-              : "text-[#7FA1C3] hover:text-[#F8FAFC]"
-          }`}
+          className="!px-1.5 !py-1"
         >
-          {item.label}
+          <item.icon className="h-3.5 w-3.5" />
         </button>
       ))}
     </div>
@@ -1521,20 +1666,58 @@ export function PokerTableView({
   const isFloat = effectiveMode === "float";
   const isRight = effectiveMode === "right";
 
-  // Primary action buttons: P3R skewed parallelogram tactical controls with 0.16s cyan/crimson wipe.
-  // Extra gap + px-1.5 keeps skewed hitboxes cleanly separated so clicks never overlap.
-  const actionButtonsEl = (
+  /** Who won. It comes in once the cards it is about have been turned over. */
+  const resultEl = (className: string) =>
+    state.street === "showdown" && resultLines.length > 0 ? (
+      <Enter
+        key={`result-${state.handNumber}`}
+        fx={animate ? "fx-fade-up" : null}
+        style={
+          {
+            "--delay": `${transition?.showdownNew ? (boardBest ? transition.highlightAt : transition.payoutAt) : 0}ms`,
+          } as CSSProperties
+        }
+        className={className}
+      >
+        {resultLines}
+      </Enter>
+    ) : null;
+  /** It goes under the board. Where it does not fit there, in the panel: on portrait phones, where
+      opponents' cards take that room, and where your own come too close (23px a line; the rest is its
+      padding and how far your cards rise when they win). */
+  const resultInPanel =
+    (narrowTable && effectiveMode === "bottom") ||
+    (geom !== null && geom.underBoard < 55 + 23 * resultLines.length);
+
+  const resultCls = "shrink-0 rounded-xl bg-well px-3 py-2 text-[13px] leading-relaxed short:text-xs short:leading-relaxed";
+
+  /** One button of the action row; beside the table they sit in two columns. */
+  const actionCls = `btn h-12 min-w-0 px-2 tabular-nums ${isRight ? "short:h-11" : ""}`;
+  const wholeRow = isRight ? "col-span-2" : "col-span-3";
+  const preActionCls = `${actionCls} btn-plain text-[13px] sm:text-sm`;
+
+  const hasActions =
+    isAway ||
+    Boolean(isMyTurn && avail) ||
+    (isHost && canModifyBetweenHands) ||
+    canShowAtShowdown ||
+    canPreSelectShow ||
+    canPreAct ||
+    preActionExecuting;
+  // Fixed heights: the row is as tall whatever is in it (and the panel under the table as a whole),
+  // so the table never moves.
+  const actionButtonsEl = !hasActions ? null : (
     <div
-      className={`grid shrink-0 gap-2.5 sm:gap-3 px-2.5 sm:px-3 pb-1 ${
-        isAway
-          ? isRight
-            ? "h-[104px] grid-cols-2 content-end"
-            : isHost && canModifyBetweenHands
-              ? "h-13 grid-cols-2"
-              : "h-13 grid-cols-1"
-          : isRight
-            ? "h-[104px] grid-cols-2 content-end"
-            : "h-13 grid-cols-[1fr_1.15fr_1.45fr]"
+      className={`grid shrink-0 gap-2 ${
+        isRight ? "h-[104px] grid-cols-2 content-end short:h-24" : "h-12"
+      } ${
+        isRight
+          ? ""
+          : isAway
+            ? isHost && canModifyBetweenHands
+              ? "grid-cols-2"
+              : "grid-cols-1"
+            : "grid-cols-[1fr_1.15fr_1.45fr]"
       }`}
     >
       {isAway ? (
@@ -1543,39 +1726,21 @@ export function PokerTableView({
             type="button"
             disabled={!socketConnected}
             onClick={() => onSetAway(false)}
-            style={{ "--wipe-color": "#F8FAFC", "--wipe-text": "#040812" } as CSSProperties}
-            className={`p3r-skew p3r-wipe relative inline-flex h-12 items-center justify-center border border-[#00E5FF] bg-[#00E5FF] px-3 text-sm font-extrabold text-[#040812] shadow-[3px_3px_0_#1E62D0] disabled:opacity-50 sm:text-base ${
-              isRight && !(isHost && canModifyBetweenHands) ? "col-span-2" : ""
-            }`}
+            className={`${actionCls} act btn-gold ${isRight ? "col-span-2" : ""}`}
           >
-            <span className="p3r-unskew gap-2">
-              <Coffee className="h-4 w-4" />
-              回到游戏
-            </span>
+            <Coffee className="h-4 w-4" />
+            回到游戏
             <Haptic />
           </button>
           {isHost && canModifyBetweenHands && (
             <button
               type="button"
-              disabled={
-                state.players.filter(
-                  (p) =>
-                    p.chips > 0 &&
-                    p.status !== "sitting_out" &&
-                    !p.leaving &&
-                    !p.away,
-                ).length < 2
-              }
+              disabled={eligibleNextCount < 2}
               onClick={() => onStartGame(state.handNumber)}
-              style={{ "--wipe-color": "#00E5FF", "--wipe-text": "#040812" } as CSSProperties}
-              className={`p3r-skew p3r-wipe relative inline-flex h-12 items-center justify-center border border-[#00E5FF] bg-[#1E62D0] px-3 text-sm font-bold text-[#F8FAFC] shadow-[3px_3px_0_#00E5FF] disabled:opacity-40 sm:text-base ${
-                isRight ? "col-span-2" : ""
-              }`}
+              className={`${actionCls} act btn-plain ${isRight ? "col-span-2" : ""}`}
             >
-              <span className="p3r-unskew gap-2">
-                <Play className="h-4 w-4 fill-current" />
-                {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
-              </span>
+              <Play className="h-4 w-4 fill-current" />
+              {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
               <Haptic />
             </button>
           )}
@@ -1586,38 +1751,13 @@ export function PokerTableView({
             type="button"
             disabled={actionsLocked}
             onClick={() => handleActionClick("fold")}
-            style={
-              {
-                "--p3r-underlay": "#C4001A",
-                "--p3r-wipe-bg": "#FFFFFF",
-                "--p3r-wipe-border": "#C4001A",
-                "--p3r-active-text": "#000000",
-                "--p3r-wm-active": "rgba(196, 0, 26, 0.22)",
-              } as CSSProperties
-            }
-            className={`p3r-action-btn relative inline-flex h-12 min-w-0 items-center justify-center whitespace-nowrap px-1.5 sm:px-2 text-xs sm:text-sm font-black text-[#FF2A54] disabled:cursor-not-allowed disabled:opacity-45${pendingRing("fold")}`}
+            className={`${actionCls} act btn-danger${pendingCls("fold")}`}
           >
-            <span
-              aria-hidden
-              className="p3r-action-face border-[1.5px] border-[#FF2A54] bg-[#081428] shadow-[3px_3px_0_#C4001A]"
-            >
-              <span className="p3r-watermark p3r-action-wm absolute -bottom-1.5 -right-1 text-[28px] sm:text-[36px] text-[#FF2A54]/22">
-                FOLD
-              </span>
-            </span>
-            <span className="p3r-action-fg relative z-[2] inline-flex flex-col items-center justify-center leading-none tabular-nums transition-colors duration-100">
-              <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em] opacity-85">
-                FOLD
-              </span>
-              <span className="mt-0.5 inline-flex items-center gap-1 leading-tight">
-                <span>
-                  {pending?.type === "fold"
-                    ? "弃牌…"
-                    : `弃牌${remainSec !== null ? ` ${remainSec}s` : ""}`}
-                </span>
-                <Kbd k="F" />
-              </span>
-            </span>
+            {pending?.type === "fold"
+              ? "弃牌…"
+              : // Under the table the status line gives way to the sizes: the seconds left go here.
+                `弃牌${effectiveMode === "bottom" && showSizing && remainSec !== null ? ` ${remainSec}s` : ""}`}
+            <Kbd k="F" />
             <Haptic />
           </button>
           {avail.canCheck ? (
@@ -1625,34 +1765,10 @@ export function PokerTableView({
               type="button"
               disabled={actionsLocked}
               onClick={() => handleActionClick("check")}
-              style={
-                {
-                  "--p3r-underlay": "#C4001A",
-                  "--p3r-wipe-bg": "#FFFFFF",
-                  "--p3r-wipe-border": "#FFFFFF",
-                  "--p3r-active-text": "#000000",
-                  "--p3r-wm-active": "rgba(1, 95, 204, 0.2)",
-                } as CSSProperties
-              }
-              className={`p3r-action-btn relative inline-flex h-12 min-w-0 items-center justify-center whitespace-nowrap px-1.5 sm:px-2 text-sm font-black text-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-45 sm:text-base${pendingRing("check")}`}
+              className={`${actionCls} act btn-call${pendingCls("check")}`}
             >
-              <span
-                aria-hidden
-                className="p3r-action-face border-[1.5px] border-[#3CE2FF] bg-[#031F64] shadow-[3px_3px_0_#015FCC]"
-              >
-                <span className="p3r-watermark p3r-action-wm absolute -bottom-1.5 -right-1 text-[28px] sm:text-[36px] text-[#3CE2FF]/20">
-                  CHECK
-                </span>
-              </span>
-              <span className="p3r-action-fg relative z-[2] inline-flex flex-col items-center justify-center leading-none transition-colors duration-100">
-                <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em] text-current opacity-85">
-                  CHECK
-                </span>
-                <span className="mt-0.5 inline-flex items-center gap-1 leading-tight">
-                  <span>{pending?.type === "check" ? "过牌…" : "过牌"}</span>
-                  <Kbd k="C" />
-                </span>
-              </span>
+              {pending?.type === "check" ? "过牌…" : "过牌"}
+              <Kbd k="C" />
               <Haptic />
             </button>
           ) : (
@@ -1660,63 +1776,11 @@ export function PokerTableView({
               type="button"
               disabled={actionsLocked}
               onClick={() => handleActionClick("call")}
-              style={
-                {
-                  "--p3r-underlay": "#C4001A",
-                  "--p3r-wipe-bg": "#FFFFFF",
-                  "--p3r-wipe-border": avail.isAllInCall ? "#C4001A" : "#FFFFFF",
-                  "--p3r-active-text": "#000000",
-                  "--p3r-wm-active": avail.isAllInCall
-                    ? "rgba(196, 0, 26, 0.24)"
-                    : "rgba(1, 95, 204, 0.22)",
-                } as CSSProperties
-              }
-              className={`p3r-action-btn relative inline-flex h-12 min-w-0 items-center justify-center whitespace-nowrap px-1.5 sm:px-2 text-sm font-black disabled:cursor-not-allowed disabled:opacity-45 sm:text-base ${
-                avail.isAllInCall ? "text-[#FF2A54]" : "text-[#F8FAFC]"
-              }${pendingRing("call")}`}
+              className={`${actionCls} act ${avail.isAllInCall ? "btn-danger" : "btn-call"}${pendingCls("call")}`}
             >
-              <span
-                aria-hidden
-                className={`p3r-action-face border-[1.5px] ${
-                  avail.isAllInCall
-                    ? "border-[#FF2A54] bg-[#2a0714] shadow-[3px_3px_0_#C4001A]"
-                    : "border-[#3CE2FF] bg-[#015FCC] shadow-[3px_3px_0_#00E5FF]"
-                }`}
-              >
-                <span
-                  className={`p3r-watermark p3r-action-wm absolute -bottom-1.5 -right-1 text-[28px] sm:text-[36px] ${
-                    avail.isAllInCall ? "text-[#FF2A54]/24" : "text-[#FFFFFF]/20"
-                  }`}
-                >
-                  {avail.isAllInCall ? "ALL-IN" : "CALL"}
-                </span>
-              </span>
-              <span className="p3r-action-fg relative z-[2] inline-flex flex-col items-center justify-center leading-none tabular-nums transition-colors duration-100">
-                {avail.isAllInCall ? (
-                  <>
-                    <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em]">
-                      ALL-IN{pending?.type === "call" ? "…" : ""}
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-black leading-tight sm:text-sm">
-                      {avail.callAmount}
-                      <Kbd k="C" />
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em] opacity-90">
-                      CALL
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 leading-tight">
-                      <span>
-                        跟注 <span className="font-mono font-black">{avail.callAmount}</span>
-                        {pending?.type === "call" ? "…" : ""}
-                      </span>
-                      <Kbd k="C" />
-                    </span>
-                  </>
-                )}
-              </span>
+              {avail.isAllInCall ? "All-in" : "跟注"} {avail.callAmount}
+              {pending?.type === "call" ? "…" : ""}
+              <Kbd k="C" />
               <Haptic />
             </button>
           )}
@@ -1725,87 +1789,27 @@ export function PokerTableView({
               type="button"
               disabled={actionsLocked}
               onClick={() => handleActionClick(avail.canBet ? "bet" : "raise", raiseTo)}
-              style={
-                {
-                  "--p3r-underlay": raiseTo >= avail.maxBetOrRaiseTo ? "#FFFFFF" : "#C4001A",
-                  "--p3r-wipe-bg": "#FFFFFF",
-                  "--p3r-wipe-border": raiseTo >= avail.maxBetOrRaiseTo ? "#C4001A" : "#FFFFFF",
-                  "--p3r-active-text": "#000000",
-                  "--p3r-wm-active": "rgba(196, 0, 26, 0.24)",
-                } as CSSProperties
-              }
-              className={`p3r-action-btn relative inline-flex h-12 min-w-0 items-center justify-center whitespace-nowrap px-1.5 sm:px-2 text-sm font-black disabled:cursor-not-allowed disabled:opacity-45 sm:text-base ${
-                raiseTo >= avail.maxBetOrRaiseTo ? "text-[#FFFFFF]" : "text-[#040812]"
-              } ${isRight ? "col-span-2" : ""}${pendingRing("bet", "raise")}`}
+              className={`${actionCls} act ${isRight ? "col-span-2" : ""} ${
+                raiseTo >= avail.maxBetOrRaiseTo ? "btn-danger" : "btn-gold"
+              }${pendingCls("bet", "raise")}`}
             >
-              <span
-                aria-hidden
-                className={`p3r-action-face border-[1.5px] ${
-                  raiseTo >= avail.maxBetOrRaiseTo
-                    ? "border-[#FF2A54] bg-[#C4001A] shadow-[3px_3px_0_#FFFFFF]"
-                    : "border-[#FFFFFF]/80 bg-[#3CE2FF] shadow-[3px_3px_0_#015FCC]"
-                }`}
-              >
-                <span
-                  className={`p3r-watermark p3r-action-wm absolute -bottom-1.5 -right-1 text-[30px] sm:text-[38px] ${
-                    raiseTo >= avail.maxBetOrRaiseTo ? "text-[#000000]/24" : "text-[#031F64]/20"
-                  }`}
-                >
-                  {raiseTo >= avail.maxBetOrRaiseTo
-                    ? "ALL-IN"
-                    : avail.canBet
-                      ? "BET"
-                      : "RAISE"}
-                </span>
-              </span>
-              <span className="p3r-action-fg relative z-[2] inline-flex flex-col items-center justify-center leading-none tabular-nums transition-colors duration-100">
-                {pending && (pending.type === "bet" || pending.type === "raise") ? (
-                  <span className="leading-tight">{pending.label}…</span>
-                ) : raiseTo >= avail.maxBetOrRaiseTo ? (
-                  <>
-                    <span className="p3r-display text-[11px] sm:text-xs tracking-[-0.04em]">
-                      ALL-IN
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs sm:text-sm leading-tight">
-                      {avail.maxBetOrRaiseTo}
-                      <Kbd k="R" />
-                    </span>
-                  </>
-                ) : avail.canBet ? (
-                  <>
-                    <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em] opacity-85">
-                      BET
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 leading-tight">
-                      <span>
-                        下注 <span className="font-mono font-black">{raiseTo}</span>
-                      </span>
-                      <Kbd k="R" />
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="p3r-display text-[10px] sm:text-[11px] tracking-[-0.04em] opacity-85">
-                      RAISE
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 leading-tight">
-                      <span>
-                        加注 <span className="font-mono font-black">{raiseTo}</span>
-                      </span>
-                      <Kbd k="R" />
-                    </span>
-                  </>
-                )}
-              </span>
+              {pending && (pending.type === "bet" || pending.type === "raise")
+                ? `${pending.label}…`
+                : raiseTo >= avail.maxBetOrRaiseTo
+                  ? `All-in ${avail.maxBetOrRaiseTo}`
+                  : avail.canBet
+                    ? `下注 ${raiseTo}`
+                    : `加注至 ${raiseTo}`}
+              <Kbd k="R" />
               <Haptic />
             </button>
           ) : (
             <div
-              className={`p3r-skew flex h-12 items-center justify-center border border-[#7FA1C3]/25 bg-[#081428]/70 text-xs sm:text-sm text-[#7FA1C3] ${
-                isRight ? "col-span-2" : ""
+              className={`flex items-center justify-center rounded-xl bg-well text-sm text-faint ${
+                isRight ? "col-span-2 h-12" : ""
               }`}
             >
-              <span className="p3r-unskew">不可加注</span>
+              不可加注
             </div>
           )}
         </>
@@ -1813,45 +1817,12 @@ export function PokerTableView({
         <>
           <button
             type="button"
-            disabled={
-              state.players.filter(
-                (p) =>
-                  p.chips > 0 &&
-                  p.status !== "sitting_out" &&
-                  !p.leaving &&
-                  !p.away,
-              ).length < 2
-            }
+            disabled={eligibleNextCount < 2}
             onClick={() => onStartGame(state.handNumber)}
-            style={
-              {
-                "--p3r-underlay": "#C4001A",
-                "--p3r-wipe-bg": "#FFFFFF",
-                "--p3r-wipe-border": "#FFFFFF",
-                "--p3r-active-text": "#000000",
-                "--p3r-wm-active": "rgba(196, 0, 26, 0.2)",
-              } as CSSProperties
-            }
-            className={`p3r-action-btn relative h-12 inline-flex items-center justify-center text-sm font-black text-[#040812] disabled:opacity-40 sm:text-base ${
-              canShowAtShowdown
-                ? "col-span-2"
-                : isRight
-                  ? "col-span-2"
-                  : "col-span-3"
-            }`}
+            className={`${actionCls} act btn-gold ${canShowAtShowdown ? "col-span-2" : wholeRow}`}
           >
-            <span
-              aria-hidden
-              className="p3r-action-face border-[1.5px] border-[#FFFFFF]/80 bg-[#3CE2FF] shadow-[4px_4px_0_#C4001A]"
-            >
-              <span className="p3r-watermark p3r-action-wm absolute -bottom-1 right-2 text-[34px] text-[#031F64]/20">
-                DEAL
-              </span>
-            </span>
-            <span className="p3r-action-fg relative z-[2] inline-flex items-center gap-2 transition-colors duration-100">
-              <Play className="h-4 w-4 fill-current" />
-              {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
-            </span>
+            <Play className="h-4 w-4 fill-current" />
+            {state.handNumber === 0 ? "开始第一局" : "立即下一局"}
             <Haptic />
           </button>
           {canShowAtShowdown && (
@@ -1859,19 +1830,10 @@ export function PokerTableView({
               type="button"
               disabled={!socketConnected || Boolean(me?.showCards)}
               onClick={() => onRevealHand(true)}
-              style={{ "--wipe-color": "#00E5FF", "--wipe-text": "#040812" } as CSSProperties}
-              className={`p3r-skew p3r-wipe relative inline-flex h-12 items-center justify-center border px-2 text-xs sm:text-sm font-bold ${
-                isRight ? "col-span-2" : ""
-              } ${
-                me?.showCards
-                  ? "border-[#1E62D0] bg-[#081428] text-[#7FA1C3] cursor-default"
-                  : "border-[#00E5FF] bg-[#1E62D0] text-[#F8FAFC] shadow-[3px_3px_0_#00E5FF]"
-              }`}
+              className={`${actionCls} act btn-plain ${isRight ? "col-span-2" : ""}`}
             >
-              <span className="p3r-unskew gap-1.5">
-                <Eye className="h-4 w-4" />
-                {me?.showCards ? "已展示手牌" : "展示手牌"}
-              </span>
+              <Eye className="h-4 w-4" />
+              {me?.showCards ? "已展示手牌" : "展示手牌"}
               <Haptic />
             </button>
           )}
@@ -1881,33 +1843,19 @@ export function PokerTableView({
           type="button"
           disabled={!socketConnected || Boolean(me?.showCards)}
           onClick={() => onRevealHand(true)}
-          style={{ "--wipe-color": "#00E5FF", "--wipe-text": "#040812" } as CSSProperties}
-          className={`p3r-skew p3r-wipe relative inline-flex h-12 items-center justify-center border px-3 text-sm font-bold sm:text-base ${
-            isRight ? "col-span-2" : "col-span-3"
-          } ${
-            me?.showCards
-              ? "border-[#1E62D0] bg-[#081428] text-[#7FA1C3] cursor-default"
-              : "border-[#00E5FF] bg-[#1E62D0] text-[#F8FAFC] shadow-[3px_3px_0_#00E5FF]"
-          }`}
+          className={`${actionCls} act btn-plain ${wholeRow}`}
         >
-          <span className="p3r-unskew gap-2">
-            <Eye className="h-4 w-4" />
-            {me?.showCards ? "已向桌面展示手牌" : "展示手牌"}
-          </span>
+          <Eye className="h-4 w-4" />
+          {me?.showCards ? "已展示手牌" : "展示手牌"}
           <Haptic />
         </button>
       ) : canPreSelectShow ? (
         <button
           type="button"
           disabled={!socketConnected}
+          aria-pressed={Boolean(me?.showCards)}
           onClick={() => onRevealHand(!me?.showCards)}
-          className={`p3r-chamfer-sm relative inline-flex h-12 items-center justify-center gap-2 border px-3 text-xs sm:text-sm font-semibold transition ${
-            isRight ? "col-span-2" : "col-span-3"
-          } ${
-            me?.showCards
-              ? "border-[#00E5FF] bg-[#1E62D0]/45 text-[#00E5FF]"
-              : "border-[#7FA1C3]/40 bg-[#081428]/90 text-[#F8FAFC] hover:border-[#00E5FF]"
-          }`}
+          className={`${preActionCls} ${wholeRow}`}
         >
           <Eye className="h-4 w-4" />
           {me?.showCards ? "已预约：本局结束后亮牌（点击取消）" : "本局结束后展示手牌"}
@@ -1930,22 +1878,17 @@ export function PokerTableView({
               key={pre.kind}
               type="button"
               disabled={!socketConnected || preActionExecuting}
+              aria-pressed={selected}
               onClick={() => togglePreAction(pre)}
               title="预选操作：轮到你时由服务器立即执行，省去一次网络往返"
-              className={`p3r-chamfer-sm relative flex h-12 min-w-0 items-center justify-center gap-1.5 border px-1.5 text-xs font-semibold tabular-nums transition disabled:opacity-50 sm:gap-2 sm:text-sm ${
-                isRight && pre.kind === "call_any" ? "col-span-2" : ""
-              } ${
-                selected
-                  ? "border-[#00E5FF] bg-[#1E62D0]/45 text-[#00E5FF]"
-                  : "border-[#7FA1C3]/35 bg-[#081428]/85 text-[#F8FAFC] hover:border-[#00E5FF]/80"
-              }`}
+              className={`${preActionCls} ${isRight && pre.kind === "call_any" ? "col-span-2" : ""}`}
             >
               <span
-                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center border ${
-                  selected ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]" : "border-[#7FA1C3]"
+                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded ${
+                  selected ? "bg-gold text-white" : "bg-well"
                 }`}
               >
-                {selected && <Check className="h-3 w-3" />}
+                {selected && <Check className="h-3 w-3" strokeWidth={3} />}
               </span>
               <span className="truncate">
                 {PRE_ACTION_LABELS[pre.kind]}
@@ -1964,21 +1907,21 @@ export function PokerTableView({
   const sizingEl =
     showSizing && avail ? (
       <div
-        className={`flex shrink-0 flex-col gap-2 ${isRight ? "mt-auto" : "h-[92px]"} ${
+        className={`flex shrink-0 flex-col gap-2 ${isRight ? "mt-auto" : isFloat ? "h-20" : "h-[92px]"} ${
           actionsLocked ? "pointer-events-none opacity-50" : ""
         }`}
       >
         <div
-          className={
+          className={`grid gap-1.5 ${
             isRight
-              ? `grid ${presets.length > 5 ? "grid-cols-4" : "grid-cols-3"} gap-1.5`
-              : `grid h-11 ${presets.length > 5 ? "grid-cols-7 gap-1" : "grid-cols-5 gap-1.5"} sm:gap-1.5`
-          }
+              ? presets.length > 5
+                ? "grid-cols-4"
+                : "grid-cols-3"
+              : `${isFloat ? "h-9" : "h-11"} ${presets.length > 5 ? "grid-cols-7 max-sm:gap-1" : "grid-cols-5"}`
+          }`}
         >
           {presets.map((preset, idx) => {
             const amount = presetAmount(preset);
-            const isAllIn = preset.kind === "allin";
-            const isTimes = preset.kind === "times";
             const selected = presetPick === preset.label && amount === raiseTo;
             return (
               <button
@@ -1990,39 +1933,31 @@ export function PokerTableView({
                 }}
                 aria-pressed={selected}
                 aria-label={`${preset.label} ${amount}`}
-                title={
-                  isTimes
+                title={`${
+                  preset.kind === "times"
                     ? `加注至 ${amount}（当前注 ${state.currentHighestBet} 的 ${preset.times} 倍）`
                     : `${avail.canBet ? "下注" : "加注至"} ${amount}`
-                }
-                className={`p3r-preset-btn p3r-chamfer-sm relative flex ${isRight ? "h-10" : "h-full"} min-w-0 flex-col items-center justify-center border px-0.5 leading-tight sm:px-1 ${
-                  selected
-                    ? "border-[#FFFFFF] bg-[#FFFFFF] text-[#000000]"
-                    : isAllIn
-                      ? "border-[#FF2A54] bg-[#2a0714] text-[#FF2A54]"
-                      : isTimes
-                        ? "border-[#015FCC] bg-[#031F64]/80 text-[#F8FAFC]"
-                        : "border-[#3CE2FF]/45 bg-[#081428] text-[#F8FAFC]"
+                }，快捷键 ${idx + 1}`}
+                className={`bet-size relative flex min-w-0 flex-col items-center justify-center whitespace-nowrap px-0.5 ${
+                  isRight ? "h-10" : "h-full"
                 }`}
               >
-                <span className="pointer-events-none absolute right-1 top-0.5 hidden font-mono text-[9px] opacity-60 pointer-fine:inline">
-                  {idx + 1}
-                </span>
-                <span className="whitespace-nowrap text-[11px] font-bold sm:text-sm">{preset.label}</span>
-                <span
-                  className={`p3r-preset-amt whitespace-nowrap font-mono text-[10px] font-bold tabular-nums sm:text-xs ${
-                    selected ? "text-[#C4001A]" : "text-[#3CE2FF]"
+                <small>{preset.label}</small>
+                <b
+                  className={`disp tabular-nums ${preset.kind === "allin" ? "text-loss" : ""} ${
+                    // Seven side by side on a phone: five figures need a smaller size.
+                    amount >= 10_000 ? "!text-[0.875rem]" : ""
                   }`}
                 >
                   {amount}
-                </span>
+                </b>
                 <Haptic />
               </button>
             );
           })}
         </div>
 
-        <div className="flex h-10 shrink-0 items-center gap-2">
+        <div className={`flex shrink-0 items-center gap-3 ${isFloat ? "h-9" : "h-10"}`}>
           <input
             type="range"
             min={0}
@@ -2035,16 +1970,17 @@ export function PokerTableView({
             }}
             aria-label="下注金额"
             aria-valuetext={String(raiseTo)}
-            className="p3r-slider min-w-0 flex-1 cursor-pointer"
+            style={{ "--fill": `${grid.last ? (grid.indexOf(raiseTo) / grid.last) * 100 : 100}%` } as CSSProperties}
+            className="range min-w-0 flex-1 cursor-pointer"
           />
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex h-9 shrink-0 items-stretch overflow-hidden rounded-xl bg-well">
             <button
               type="button"
               onClick={() => stepRaise(-1)}
               disabled={raiseTo <= avail.minBetOrRaiseTo}
               aria-label={`减少 ${chipUnit}`}
               title={`减少 ${chipUnit}`}
-              className="relative flex h-9 w-9 items-center justify-center border border-[#7FA1C3]/40 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF] disabled:opacity-35"
+              className="relative flex w-9 items-center justify-center text-ivory transition-colors hover:bg-hover disabled:opacity-30"
             >
               <Minus className="h-4 w-4" />
               <Haptic />
@@ -2062,7 +1998,7 @@ export function PokerTableView({
               }}
               onBlur={() => setRaiseAmount(raiseTo)}
               aria-label="下注金额（可直接输入）"
-              className="w-20 sm:w-24 border border-[#00E5FF]/60 bg-[#040812] px-2 py-1.5 text-center font-mono text-sm font-bold tabular-nums text-[#00E5FF] focus:border-[#00E5FF] focus:outline-none"
+              className="disp no-spin w-16 bg-transparent text-center text-xl tabular-nums text-gold-light outline-none sm:w-18"
             />
             <button
               type="button"
@@ -2070,7 +2006,7 @@ export function PokerTableView({
               disabled={raiseTo >= avail.maxBetOrRaiseTo}
               aria-label={`增加 ${chipUnit}`}
               title={`增加 ${chipUnit}`}
-              className="relative flex h-9 w-9 items-center justify-center border border-[#7FA1C3]/40 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF] disabled:opacity-35"
+              className="relative flex w-9 items-center justify-center text-ivory transition-colors hover:bg-hover disabled:opacity-30"
             >
               <Plus className="h-4 w-4" />
               <Haptic />
@@ -2081,11 +2017,12 @@ export function PokerTableView({
       </div>
     ) : null;
 
+  const statusTone = isMyTurn ? "font-semibold text-gold-light" : "text-muted";
   const statusEl = (
     <span
-      className={`min-w-0 text-xs sm:text-sm ${
-        isRight ? "line-clamp-2 short:line-clamp-1" : "truncate"
-      } ${isMyTurn ? "font-bold text-[#00E5FF]" : "text-[#7FA1C3]"}`}
+      className={`min-w-0 text-[13px] tabular-nums sm:text-sm ${
+        isRight ? "line-clamp-2 !leading-[18px]" : "truncate"
+      } ${statusTone}`}
     >
       {statusText}
     </span>
@@ -2097,17 +2034,18 @@ export function PokerTableView({
       style={
         isFloat
           ? {
-              transform: `translate3d(${floatOffset.x}px, ${floatOffset.y}px, 0)`,
-              width: `min(${floatWidth}px, calc(100% - 24px))`,
+              transform: `translate3d(${floatAt.x}px, ${floatAt.y}px, 0)`,
+              width: `min(${floatWidth}px, calc(100% - 32px))`,
             }
           : undefined
       }
       className={
         isFloat
-          ? "p3r-glass p3r-chamfer pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-16px)] flex-col gap-2 overflow-x-clip overflow-y-auto border border-[#00E5FF]/65 p-3 shadow-[5px_5px_0_#00E5FF]"
+          ? // Above the open log: its buttons must stay in reach.
+            "panel pointer-events-auto absolute bottom-4 right-4 z-[42] flex max-h-[calc(100%-20px)] flex-col overflow-x-clip overflow-y-auto p-3"
           : isRight
-            ? "p3r-glass col-start-2 row-start-2 flex w-72 xl:w-80 flex-col gap-2.5 overflow-x-clip overflow-y-auto border-l border-[#00E5FF]/35 px-3.5 py-3.5"
-            : "p3r-glass col-start-1 row-start-3 flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col overflow-x-clip border-t border-[#00E5FF]/40 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+            ? `${sideColumn ? "col-start-3 row-start-1" : "col-start-2 row-start-2"} flex w-72 flex-col gap-2.5 overflow-x-clip overflow-y-auto bg-panel px-3.5 py-3.5 xl:w-80 short:gap-1 short:py-2`
+            : `${sideColumn ? "col-start-2 row-start-2" : "col-start-1 row-start-3"} flex h-[calc(161px+max(0.75rem,env(safe-area-inset-bottom)))] flex-col overflow-x-clip bg-panel px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6`
       }
     >
       {isFloat && (
@@ -2115,25 +2053,20 @@ export function PokerTableView({
           onPointerDown={handlePanelResizeStart}
           onDoubleClick={resetFloatWidth}
           title="左右拖动调整面板宽度，双击恢复默认"
-          className="group absolute inset-y-0 left-0 z-10 flex w-2.5 cursor-ew-resize touch-none items-center justify-center"
+          className="group absolute inset-y-0 left-0 z-10 flex w-2 cursor-ew-resize touch-none items-center justify-center"
         >
-          <span className="h-10 w-1 bg-[#7FA1C3]/50 transition-colors group-hover:bg-[#00E5FF]" />
+          <span className="h-10 w-1 rounded-full bg-gold opacity-0 transition-opacity group-hover:opacity-100" />
         </div>
       )}
       {isRight ? (
         <>
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center border border-[#7FA1C3]/30 bg-[#040812]/70 px-3 py-2">
-              {statusEl}
-            </div>
+          <div className="flex min-h-9 shrink-0 items-center justify-between gap-2 short:min-h-8">
+            {statusEl}
             {modeSwitcher}
           </div>
-          {/* Landscape phones: the result goes here instead of under the board */}
-          {state.street === "showdown" && state.showdownResults && (
-            <div className="hidden space-y-0.5 border border-[#00E5FF]/45 bg-[#040812]/80 px-3 py-2 text-xs leading-relaxed text-[#F8FAFC] short:block">
-              {resultLines}
-            </div>
-          )}
+          {/* Landscape phones: the side pots go here instead of under the board. */}
+          {sidePots && <div className="hidden shrink-0 text-xs short:block">{sidePots}</div>}
+          {resultInPanel && resultEl(resultCls)}
           <div className="flex-1" />
           {sizingEl}
         </>
@@ -2144,10 +2077,10 @@ export function PokerTableView({
             <div
               onPointerDown={handlePanelDragStart}
               title="按住可拖动操作面板位置"
-              className="flex h-9 shrink-0 cursor-grab touch-none items-center justify-between gap-2 border border-[#1E62D0]/60 bg-[#040812]/85 px-2.5 active:cursor-grabbing"
+              className="flex h-7 shrink-0 cursor-grab touch-none items-center justify-between gap-2 pl-1 active:cursor-grabbing"
             >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <GripHorizontal className="h-4 w-4 shrink-0 text-[#00E5FF]" />
+              <div className="flex min-w-0 items-center gap-2">
+                <GripVertical className="h-4 w-4 shrink-0 text-faint" />
                 {statusEl}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -2157,7 +2090,7 @@ export function PokerTableView({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={resetFloatPosition}
                     title="恢复默认右下角位置"
-                    className="border border-[#7FA1C3]/40 bg-[#081428] px-1.5 py-0.5 text-[11px] text-[#F8FAFC] hover:border-[#00E5FF]"
+                    className="rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-ivory"
                   >
                     归位
                   </button>
@@ -2166,18 +2099,22 @@ export function PokerTableView({
               </div>
             </div>
           )}
+          {isFloat && resultInPanel && resultEl(resultCls)}
           {(!isFloat || sizingEl) && (
             <div className="relative flex min-h-0 flex-1 flex-col justify-end">
               {sizingEl ?? (
                 <>
                   <div
-                    className={`flex h-full items-center justify-center px-2 text-center text-sm ${
-                      isMyTurn ? "font-bold text-[#00E5FF]" : "text-[#7FA1C3]"
-                    } ${!isFloat && modeSwitcher ? "sm:px-32" : ""}`}
+                    className={`flex h-full flex-col items-center justify-center gap-1.5 px-2 text-center text-sm tabular-nums ${statusTone} ${
+                      modeSwitcher ? "sm:px-32" : ""
+                    }`}
                   >
-                    <span className="line-clamp-2">{statusText}</span>
+                    {resultInPanel && resultEl("text-[15px] leading-snug")}
+                    <span className={`line-clamp-2 ${resultInPanel && state.street === "showdown" ? "text-xs" : ""}`}>
+                      {statusText}
+                    </span>
                   </div>
-                  {!isFloat && modeSwitcher && (
+                  {modeSwitcher && (
                     <div className="absolute bottom-0 right-0 flex h-10 items-center">{modeSwitcher}</div>
                   )}
                 </>
@@ -2190,461 +2127,485 @@ export function PokerTableView({
       {isRight && actionButtonsEl}
     </footer>
   );
+
+  /** The ⋯ menu, in groups. */
+  const menuGroups = (
+    [
+      [
+        me && {
+          key: "away",
+          icon: Coffee,
+          label: isAway ? "回到游戏" : "暂离游戏",
+          run: () => onSetAway(!isAway),
+        },
+        foldHeader &&
+          canRebuyNow && {
+            key: "rebuy",
+            icon: Plus,
+            label: `补码 +${state.config.startingChips}`,
+            run: () => onRebuy(state.config.startingChips),
+          },
+      ],
+      [
+        isHost &&
+          emptySeatCount > 0 && { key: "bot", icon: Bot, label: "添加 1 个 Bot", run: () => onAddBots(1) },
+        isHost &&
+          emptySeatCount > 1 && {
+            key: "fill",
+            icon: Bot,
+            label: `用 Bot 填满（${emptySeatCount}）`,
+            run: () => onAddBots(emptySeatCount),
+          },
+        isHost && {
+          key: "llm",
+          icon: Sparkles,
+          label: "添加 API 玩家（大模型）",
+          run: () => setShowLlmModal(true),
+        },
+        isHost &&
+          hasBots &&
+          canModifyBetweenHands && { key: "clear", icon: Trash2, label: "清空所有 Bot / AI", run: onRemoveBots },
+      ],
+      [
+        isHost &&
+          state.handNumber > 0 && {
+            key: "pause",
+            icon: state.phase === "paused" ? Play : Pause,
+            label: state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局",
+            run: () => onSetPaused(state.phase !== "paused"),
+          },
+        isHost && { key: "settings", icon: Settings, label: "房间设置", run: () => setShowSettings(true) },
+        isHost &&
+          Boolean(state.matchResult) && {
+            key: "reset",
+            icon: Flag,
+            label: "重置筹码 · 开始新一场",
+            run: handleResetClick,
+          },
+        isHost &&
+          (state.handNumber > 0 || state.phase !== "lobby") &&
+          !state.matchResult && {
+            key: "stop",
+            icon: Square,
+            label: "停止游戏（弹出结算）",
+            run: handleStopClick,
+            danger: true,
+          },
+      ],
+      [
+        { key: "ledger", icon: History, label: "战绩流水", run: handleOpenLedger },
+        { key: "replays", icon: Film, label: "Demo 回放", run: handleOpenReplays },
+        {
+          key: "logs",
+          icon: ScrollText,
+          label: showLogs ? "关闭牌局日志" : "牌局日志",
+          run: () => setShowLogs((v) => !v),
+        },
+        onOpenSeason && { key: "season", icon: Trophy, label: "赛季排行榜", run: onOpenSeason },
+      ],
+      [
+        {
+          key: "deck",
+          icon: Palette,
+          label: fourColor ? "改用双色牌" : "改用四色牌",
+          run: toggleFourColor,
+        },
+        {
+          key: "felt",
+          icon: PaintBucket,
+          label: feltFollow ? "桌布固定为经典绿" : "桌布跟随筹码领先者",
+          run: toggleFeltFollow,
+        },
+      ],
+      [{ key: "leave", icon: LogOut, label: "离开房间", run: onLeave, danger: true }],
+    ] as Array<Array<MenuItem | false | undefined>>
+  )
+    .map((group) => group.filter((item): item is MenuItem => Boolean(item)))
+    .filter((group) => group.length > 0);
+
+  const emotePickerProps = {
+    players: state.players,
+    myPlayerId: state.myPlayerId,
+    target: emoteTarget,
+    onTarget: setEmoteTarget,
+    onSend: sendEmote,
+    muted: emotesMuted,
+    onToggleMuted: () => {
+      saveEmotesMuted(!emotesMuted);
+      setEmotesMuted(!emotesMuted);
+    },
+    notice: emoteNotice,
+    onClose: () => setEmoteOpen(false),
+  };
+  const headerBtn = "btn btn-sm btn-plain h-9";
+  const toggleMenu = () => {
+    setEmoteOpen(false);
+    setMenuOpen((v) => !v);
+  };
+  const menuEl = menuOpen && (
+    <div
+      data-pop="menu"
+      className={`panel fx-fade-up absolute z-50 max-h-[80dvh] w-60 space-y-2 overflow-y-auto p-2 ${
+        sideColumn ? "bottom-3 left-full ml-3" : "right-2 top-full mt-2 sm:right-5"
+      }`}
+    >
+      {menuGroups.map((group) => (
+        <div key={group[0].key} className="rounded-xl bg-well p-1">
+          {group.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                void item.run();
+              }}
+              className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-hover ${
+                item.danger ? "text-loss" : "text-ivory"
+              }`}
+            >
+              <item.icon className={`h-4 w-4 shrink-0 ${item.danger ? "" : "text-muted"}`} />
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ))}
+      <div className="px-1">
+        <VolumeSlider s={sound} />
+      </div>
+    </div>
+  );
+  const netEl = !socketConnected ? (
+    <span className="inline-flex shrink-0 animate-pulse items-center gap-1 font-medium text-loss">
+      <WifiOff className="h-3.5 w-3.5" />
+      重连中…
+    </span>
+  ) : rttMs !== null ? (
+    <NetBadge rttMs={rttMs} beside={sideColumn} />
+  ) : null;
+
+  const logHead = (
+    <div className="flex shrink-0 items-center justify-between py-1.5 pl-1">
+      <h2 className="disp text-xl">牌局日志</h2>
+      <button type="button" onClick={() => setShowLogs(false)} aria-label="关闭牌局日志" className="btn btn-icon">
+        <X className="h-5 w-5" />
+      </button>
+    </div>
+  );
+  /** Latest first: what the players did, with each new street and each win as a block of its own. */
+  const logLines = [...state.logs].reverse().map((log) => (
+    <div
+      key={log.id}
+      className={`px-2.5 text-[13px] leading-snug tabular-nums text-pretty ${
+        log.kind === "win"
+          ? "my-1 rounded-lg bg-crown py-2 font-medium text-gold-light"
+          : log.kind === "street"
+            ? "my-1 rounded-lg bg-ink py-2 font-medium text-ivory"
+            : log.kind === "system"
+              ? "py-1 text-faint"
+              : "py-1 text-muted"
+      }`}
+    >
+      <LogText text={log.text} fourColor={fourColor} />
+    </div>
+  ));
+
+  const columnBtn = "btn h-[4.25rem] flex-col gap-1 px-0";
+  /** Computers: a column of blocks beside the table. Like the header, above the open log (z-40). */
+  const columnEl = (
+    <aside className="relative z-[45] col-start-1 row-span-full row-start-1 flex w-60 flex-col gap-3 bg-panel p-3 pb-4">
+      <TableStats
+        state={state}
+        street={STREET_LABELS[state.street]}
+        hand={(state.street === "showdown" && me?.handName) || state.handHint}
+      />
+      {showLogs && logInColumn ? (
+        <section className="flex min-h-0 flex-1 flex-col">
+          {logHead}
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-well p-1">{logLines}</div>
+        </section>
+      ) : (
+        <div className="flex-1" />
+      )}
+      {canRebuyNow && (
+        <button
+          type="button"
+          onClick={() => onRebuy(state.config.startingChips)}
+          className={`btn h-11 ${needsChips ? "btn-gold" : "btn-plain"}`}
+        >
+          <Plus className="h-4 w-4" />
+          补码 +{state.config.startingChips}
+        </button>
+      )}
+      <div className="grid grid-flow-col auto-cols-fr gap-2.5">
+        {me && (
+          <>
+            <button
+              type="button"
+              onClick={() => onSetAway(!isAway)}
+              title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局不参加）"}
+              className={`${columnBtn} btn-call`}
+            >
+              <Coffee className="h-5 w-5" />
+              {isAway ? "回来" : "暂离"}
+            </button>
+            <button
+              type="button"
+              data-pop="emotes"
+              onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
+              title="表情与互动"
+              aria-expanded={emoteOpen}
+              className={`${columnBtn} btn-danger`}
+            >
+              <Smile className="h-5 w-5" />
+              表情
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          data-pop="menu"
+          title="更多操作"
+          aria-expanded={menuOpen}
+          onClick={toggleMenu}
+          className={`${columnBtn} btn-gold`}
+        >
+          <Ellipsis className="h-5 w-5" />
+          更多
+        </button>
+      </div>
+      <div className="tile flex items-center justify-between gap-2 whitespace-nowrap px-3 py-2.5 text-[13px]">
+        <button
+          type="button"
+          onClick={handleCopyInvite}
+          title="复制邀请链接"
+          className="flex items-center gap-2 transition-colors hover:text-white"
+        >
+          <span className="text-muted">房号</span>
+          <span className="disp text-lg leading-none">{state.roomCode}</span>
+          {copied ? <Check className="h-4 w-4 text-win" /> : <Copy className="h-4 w-4 text-muted" />}
+        </button>
+        {netEl}
+      </div>
+      {menuEl}
+      {emoteOpen && me && <EmotePicker {...emotePickerProps} />}
+    </aside>
+  );
+
   return (
     <div className={gridRootClass}>
-      {/* Top Bar. Above the log panel (z-40), so its ⋯ menu and emote panel are not under it;
-          below the dialogs (z-50). */}
-      <header
-        ref={headerRef}
-        className="p3r-glass relative z-[45] col-span-full flex items-center justify-between gap-2 border-b border-[#00E5FF]/45 px-3 py-2 sm:py-2.5 sm:px-5"
-      >
-        <div ref={headerLeftRef} className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="p3r-chamfer-sm flex shrink-0 items-center gap-1.5 border border-[#00E5FF]/70 bg-[#040812] px-2.5 py-1 text-sm sm:px-3 sm:text-base font-mono font-bold tabular-nums text-[#00E5FF] shadow-[2px_2px_0_#1E62D0]">
-            <span>
-              <span className="hidden sm:inline">房号 </span>
-              {state.roomCode}
-            </span>
+      {/* Above the log panel (z-40), so the ⋯ menu is not under it; below the dialogs (z-50). */}
+      {sideColumn ? (
+        columnEl
+      ) : (
+        <header
+          ref={headerRef}
+          className="relative z-[45] col-span-full flex items-center justify-between gap-2 bg-panel px-3 py-2 shadow-block sm:px-5 short:py-1.5"
+        >
+          <div ref={headerLeftRef} className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <button
               type="button"
               onClick={handleCopyInvite}
               title="复制邀请链接"
-              className="p-0.5 text-[#7FA1C3] hover:text-[#F8FAFC]"
+              className={`${headerBtn} shrink-0 gap-2`}
             >
-              {copied ? (
-                <Check className="h-4 w-4 text-[#00E5FF]" />
-              ) : (
-                <Copy className="h-4 w-4" />
+              <span className="disp text-base">{state.roomCode}</span>
+              {copied ? <Check className="h-4 w-4 text-win" /> : <Copy className="h-4 w-4 text-muted" />}
+            </button>
+
+            <div className="flex min-w-0 items-center gap-2.5 text-[13px] tabular-nums text-muted sm:gap-4 sm:text-sm">
+              <span className="shrink-0">
+                <span className="hidden sm:inline">盲注 </span>
+                <span className="font-semibold text-ivory">
+                  {state.currentSmallBlind}/{state.currentBigBlind}
+                </span>
+              </span>
+              {state.config.enableBlindEscalation && (
+                <span className="hidden shrink-0 sm:inline">
+                  级别 <span className="font-semibold text-ivory">{state.blindLevel}</span>
+                </span>
+              )}
+              {state.handNumber > 0 && (
+                <span
+                  key={`hand-no-${state.handNumber}`}
+                  className="animate-deal hidden shrink-0 sm:inline-block"
+                >
+                  第 <span className="font-semibold text-ivory">{state.handNumber}</span> 局
+                </span>
+              )}
+              {netEl}
+            </div>
+          </div>
+
+          <div ref={headerRightRef} className="relative z-10 flex shrink-0 items-center gap-2">
+            {me && (
+              <button
+                type="button"
+                onClick={() => onSetAway(!isAway)}
+                title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局不参加）"}
+                aria-label={isAway ? "回到游戏" : "暂离游戏"}
+                className={`${headerBtn} ${isAway ? "text-gold-light" : ""}`}
+              >
+                <Coffee className="h-4 w-4" />
+                <span className="hidden sm:inline">{isAway ? "回到游戏" : "暂离"}</span>
+              </button>
+            )}
+            {canRebuyNow && (
+              <button
+                type="button"
+                onClick={() => onRebuy(state.config.startingChips)}
+                className={`btn btn-sm h-9 ${needsChips ? "btn-gold" : "btn-plain"}${foldedCls}`}
+              >
+                <Plus className="h-4 w-4" />
+                补码
+              </button>
+            )}
+            <button
+              type="button"
+              data-pop="menu"
+              title="更多操作"
+              aria-label="更多操作"
+              aria-expanded={menuOpen}
+              onClick={toggleMenu}
+              className={headerBtn}
+            >
+              <Ellipsis className="h-5 w-5" />
+              {foldHeader && needsChips && (
+                <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-gold-light" />
               )}
             </button>
           </div>
-
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-[#F8FAFC]">
-            <span className="p3r-chamfer-sm shrink-0 border border-[#7FA1C3]/40 bg-[#040812]/90 px-2 sm:px-2.5 py-0.5 font-mono font-bold tabular-nums">
-              <span className="hidden sm:inline font-sans font-medium text-[#7FA1C3]">盲注 </span>
-              {state.currentSmallBlind}/{state.currentBigBlind}
-            </span>
-            {state.config.enableBlindEscalation && (
-              <span className="hidden border border-[#00E5FF]/50 bg-[#1E62D0]/30 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5FF] sm:inline">
-                Lv.{state.blindLevel}
-              </span>
-            )}
-            {state.handNumber > 0 && (
-              <span
-                key={`hand-no-${state.handNumber}`}
-                className="hidden font-mono text-[#7FA1C3] font-bold tabular-nums animate-deal sm:inline"
-              >
-                HAND #{state.handNumber}
-              </span>
-            )}
-            {!socketConnected ? (
-              <span className="inline-flex items-center gap-1 border border-[#FF2A54] bg-[#FF2A54]/25 px-2 py-0.5 text-xs font-bold text-[#FF2A54] animate-pulse">
-                <WifiOff className="h-3.5 w-3.5" />
-                重连中...
-              </span>
-            ) : rttMs !== null ? (
-              <NetBadge rttMs={rttMs} />
-            ) : null}
-          </div>
-        </div>
-
-        <div
-          ref={headerRightRef}
-          className="relative z-10 flex shrink-0 items-center gap-1.5 bg-[#040812]/80"
-        >
-          {me && (
-            <button
-              type="button"
-              onClick={() => onSetAway(!isAway)}
-              title={isAway ? "回到游戏" : "暂离游戏（本局自动过牌/弃牌，下局暂不发牌）"}
-              aria-label={isAway ? "回到游戏" : "暂离游戏"}
-              className={`p3r-chamfer-sm nb-press inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${
-                isAway
-                  ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
-                  : "border-[#7FA1C3]/40 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF]"
-              }`}
-            >
-              <Coffee className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{isAway ? "回到游戏" : "暂离"}</span>
-            </button>
-          )}
-          {canRebuyNow && (
-            <button
-              type="button"
-              onClick={() => onRebuy(state.config.startingChips)}
-              className={`p3r-chamfer-sm nb-press inline-flex items-center gap-0.5 border border-[#00E5FF] bg-[#00E5FF] px-2.5 py-1 text-xs font-black text-[#040812] shadow-[2px_2px_0_#1E62D0]${foldedCls}`}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              补码
-            </button>
-          )}
-          {me && wideHeader && (
-            <button
-              type="button"
-              onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
-              title="表情与互动"
-              aria-label="表情与互动"
-              aria-expanded={emoteOpen}
-              className={`p3r-chamfer-sm nb-press inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold ${
-                emoteOpen
-                  ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
-                  : "border-[#7FA1C3]/40 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF]"
-              }`}
-            >
-              <Smile className={`h-3.5 w-3.5 ${emoteOpen ? "" : "text-[#00E5FF]"}`} />
-              表情
-            </button>
-          )}
-          <button
-            type="button"
-            title="更多操作"
-            aria-label="更多操作"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              setEmoteOpen(false);
-              setMenuOpen((v) => !v);
-            }}
-            className={`p3r-chamfer-sm nb-press relative inline-flex items-center gap-1 border p-1.5 ${
-              menuOpen
-                ? "border-[#00E5FF] bg-[#1E62D0] text-[#F8FAFC]"
-                : "border-[#7FA1C3]/45 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF]"
-            }`}
-          >
-            <Ellipsis className="h-4 w-4" />
-            {foldHeader && canRebuyNow && (
-              <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rotate-45 border border-[#040812] bg-[#00E5FF]" />
-            )}
-          </button>
-        </div>
-        {menuOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-            <div className="fx-fade-up p3r-chamfer absolute right-2 top-full z-50 mt-1.5 max-h-[80dvh] w-60 overflow-y-auto border border-[#00E5FF]/65 bg-[#040812]/96 backdrop-blur-md p-1.5 shadow-[4px_4px_0_#00E5FF]">
-              {[
-                me
-                  ? {
-                      key: "away",
-                      icon: Coffee,
-                      label: isAway ? "回到游戏" : "暂离游戏",
-                      run: () => onSetAway(!isAway),
-                    }
-                  : null,
-                foldHeader && canRebuyNow
-                  ? {
-                      key: "rebuy",
-                      icon: Plus,
-                      label: `补码 +${state.config.startingChips}`,
-                      run: () => onRebuy(state.config.startingChips),
-                    }
-                  : null,
-                isHost && emptySeatCount > 0
-                  ? { key: "bot", icon: Bot, label: "添加 1 个 Bot", run: () => onAddBots(1) }
-                  : null,
-                isHost && emptySeatCount > 1
-                  ? {
-                      key: "fill",
-                      icon: Bot,
-                      label: `用 Bot 填满（${emptySeatCount}）`,
-                      run: () => onAddBots(emptySeatCount),
-                    }
-                  : null,
-                isHost
-                  ? {
-                      key: "llm",
-                      icon: Sparkles,
-                      label: "添加 API 玩家（大模型）",
-                      run: () => setShowLlmModal(true),
-                    }
-                  : null,
-                isHost && hasBots && canModifyBetweenHands
-                  ? { key: "clear", icon: Trash2, label: "清空所有 Bot / AI", run: onRemoveBots }
-                  : null,
-                isHost && (state.handNumber > 0 || state.phase !== "lobby") && !state.matchResult
-                  ? { key: "stop", icon: Square, label: "停止游戏（弹出结算）", run: handleStopClick, danger: true }
-                  : null,
-                isHost && state.matchResult
-                  ? { key: "reset", icon: Flag, label: "重置筹码 · 开始新一场", run: handleResetClick }
-                  : null,
-                isHost && state.handNumber > 0
-                  ? {
-                      key: "pause",
-                      icon: state.phase === "paused" ? Play : Pause,
-                      label: state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局",
-                      run: () => onSetPaused(state.phase !== "paused"),
-                    }
-                  : null,
-                isHost
-                  ? { key: "settings", icon: Settings, label: "房间设置", run: () => setShowSettings(true) }
-                  : null,
-                onOpenSeason ? { key: "season", icon: Trophy, label: "赛季排行榜", run: onOpenSeason } : null,
-                {
-                  key: "deck",
-                  icon: Palette,
-                  label: fourColor ? "改用双色牌" : "改用四色牌",
-                  run: toggleFourColor,
-                },
-                {
-                  key: "felt",
-                  icon: PaintBucket,
-                  label: feltFollow ? "氛围灯固定为电光青" : "氛围灯跟随筹码领先者",
-                  run: toggleFeltFollow,
-                },
-                { key: "ledger", icon: History, label: "战绩流水", run: handleOpenLedger },
-                { key: "replays", icon: Film, label: "Demo 回放", run: handleOpenReplays },
-                {
-                  key: "logs",
-                  icon: ScrollText,
-                  label: showLogs ? "关闭牌局日志" : "牌局日志",
-                  run: () => setShowLogs((v) => !v),
-                },
-                { key: "leave", icon: LogOut, label: "离开房间", run: onLeave, danger: true },
-              ]
-                .filter((x): x is NonNullable<typeof x> => Boolean(x))
-                .map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void item.run();
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-[2px] px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-[#1E62D0]/30 ${
-                      "danger" in item && item.danger ? "text-[#FF2A54]" : "text-[#F8FAFC]"
-                    }`}
-                  >
-                    <item.icon className="h-4 w-4 shrink-0" />
-                    {item.label}
-                  </button>
-                ))}
-              <div className="mt-1 border-t border-[#00E5FF]/30 px-1.5 pb-1 pt-2">
-                <VolumeSlider s={sound} />
-              </div>
-            </div>
-          </>
-        )}
-        {emoteOpen && me && wideHeader && (
-          <EmotePicker
-            players={state.players}
-            myPlayerId={state.myPlayerId}
-            target={emoteTarget}
-            onTarget={setEmoteTarget}
-            onSend={sendEmote}
-            muted={emotesMuted}
-            onToggleMuted={() => {
-              setEmotesMuted((m) => {
-                saveEmotesMuted(!m);
-                return !m;
-              });
-            }}
-            notice={emoteNotice}
-            onClose={() => setEmoteOpen(false)}
-          />
-        )}
-      </header>
-      {emoteOpen && me && !wideHeader && (
-        <EmotePicker
-          sheet
-          players={state.players}
-          myPlayerId={state.myPlayerId}
-          target={emoteTarget}
-          onTarget={setEmoteTarget}
-          onSend={sendEmote}
-          muted={emotesMuted}
-          onToggleMuted={() => {
-            setEmotesMuted((m) => {
-              saveEmotesMuted(!m);
-              return !m;
-            });
-          }}
-          notice={emoteNotice}
-          onClose={() => setEmoteOpen(false)}
-        />
+          {menuEl}
+        </header>
       )}
+      {emoteOpen && me && !sideColumn && <EmotePicker sheet {...emotePickerProps} />}
 
       {/* Main Content */}
       <div
         ref={mainAreaRef}
-        className="relative col-start-1 row-start-2 flex min-h-0 min-w-0 overflow-hidden"
+        className={`felt flex min-h-0 min-w-0 overflow-hidden ${sideColumn ? "col-start-2 row-start-1" : "col-start-1 row-start-2"}`}
+        style={feltStyle}
       >
-        {/* Table Area (P3R diagonal underwater geometry backdrop) */}
-        <main className="relative flex-1 min-w-0 flex items-center justify-center p-2 sm:p-4 md:p-5 overflow-hidden">
-          {/* Full-bleed diagonal P3R cobalt field split + parallel cyan seam */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 -z-20 bg-[#015FCC]/25"
-            style={{ clipPath: "polygon(0 0, 68% 0, 36% 100%, 0 100%)" }}
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 -z-20 bg-[#3CE2FF]/45"
-            style={{ clipPath: "polygon(69.1% 0, 69.35% 0, 37.35% 100%, 37.1% 100%)" }}
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 -z-20 bg-[#164BFA]/12"
-            style={{ clipPath: "polygon(72.5% 0, 81% 0, 49% 100%, 40.5% 100%)" }}
-          />
+        <main className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-4 md:p-5">
           {(!socketConnected || netDegraded) && (
             <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-3">
-              {!socketConnected ? (
-                <div className="flex items-center gap-2 rounded-full border border-rose-500/50 bg-rose-950/95 px-4 py-1.5 text-xs sm:text-sm font-semibold text-rose-100 shadow-xl">
-                  <WifiOff className="h-4 w-4 shrink-0 animate-pulse" />
-                  {serverRestarting
-                    ? "服务器正在更新，马上自动恢复，牌局不会丢…"
-                    : pending
-                      ? `网络已断开，正在自动重连…你刚才的「${pending.label}」连上后会自动补发`
-                      : "网络已断开，正在自动重连…（轮到你时倒计时仍在进行）"}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 rounded-full border border-amber-500/50 bg-amber-950/95 px-4 py-1.5 text-xs sm:text-sm font-medium text-amber-100 shadow-xl">
-                  <Wifi className="h-4 w-4 shrink-0 animate-pulse" />
-                  网络不稳定，正在检测连接…
-                </div>
-              )}
+              <div
+                className={`flex items-center gap-2 rounded-2xl bg-panel px-4 py-2 text-xs font-medium shadow-float sm:text-sm ${
+                  socketConnected ? "text-warn" : "text-loss"
+                }`}
+              >
+                {socketConnected ? (
+                  <>
+                    <Wifi className="h-4 w-4 shrink-0 animate-pulse" />
+                    网络不稳定，正在检测连接…
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="h-4 w-4 shrink-0 animate-pulse" />
+                    {serverRestarting
+                      ? "服务器正在更新，马上自动恢复，牌局不会丢…"
+                      : pending
+                        ? `网络已断开，正在自动重连…你刚才的「${pending.label}」连上后会自动补发`
+                        : "网络已断开，正在自动重连…（轮到你时倒计时仍在进行）"}
+                  </>
+                )}
+              </div>
             </div>
           )}
-          {/* Narrow screens: the header has no room for it, so emotes open from the table's corner. */}
-          {me && !wideHeader && (
+          {/* The header has no room for it, so there emotes open from the table's corner. */}
+          {me && !sideColumn && (
             <button
               type="button"
               aria-label="表情与互动"
               aria-expanded={emoteOpen}
               onClick={() => (emoteOpen ? setEmoteOpen(false) : openEmotes())}
-              className="absolute bottom-2 left-2 z-20 flex h-10 w-10 items-center justify-center nb-sm nb-press rounded-full bg-slate-900 text-amber-300 active:scale-95"
+              className="btn btn-plain absolute bottom-2 left-2 z-20 h-10 w-10 px-0 tight:bottom-1 tight:left-1 tight:h-9 tight:w-9"
             >
               <Smile className="h-5 w-5" />
             </button>
           )}
           <div
             ref={tableRef}
-            className="relative w-full max-w-5xl h-full min-h-[440px] sm:min-h-[520px] max-h-[820px] short:min-h-0 tight:min-h-0"
+            className="relative w-full max-w-5xl h-full min-h-[430px] max-h-[820px] 2xl:max-h-[900px] 2xl:max-w-6xl short:min-h-0 tight:min-h-0"
           >
-            {/* P3R Tactical Arena (dynamic underwater geometry + radar HUD) */}
-            <div className="p3r-arena-frame p3r-chamfer absolute inset-x-[6%] inset-y-[12%] p-2 sm:p-3">
-              {/* Sharp white corner crosshair dots on arena perimeter */}
-              <span aria-hidden className="pointer-events-none absolute left-1.5 top-1.5 h-1.5 w-1.5 bg-[#FFFFFF]" />
-              <span aria-hidden className="pointer-events-none absolute right-1.5 bottom-1.5 h-1.5 w-1.5 bg-[#FFFFFF]" />
+            {/* The middle of the table */}
+            <div className="absolute inset-x-[6%] inset-y-[12%] flex flex-col items-center justify-center px-8 text-center lg:pb-12 short:pb-0">
+              {/* Pot row + board */}
               <div
-                className="p3r-arena p3r-chamfer relative h-full w-full flex flex-col items-center justify-center px-5 lg:pb-12 text-center overflow-hidden"
-                style={{
-                  borderColor: feltFollow
-                    ? withAlpha(colorStyle(feltColor).accent, 0.45)
-                    : undefined,
-                }}
+                ref={centerRef}
+                className="relative z-10 flex flex-col items-center"
+                style={{ transform: `translateY(${centerFit.dy}px) scale(${centerFit.s})` }}
               >
-                {/* Dynamic cobalt slanted sweep & structural geometric overlay */}
+                {/* The pot in the middle; the street on its left, the host's pause on its right. */}
                 <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-[6%_2%_4%_24%] bg-[#015FCC]/28"
-                  style={{
-                    clipPath: "polygon(40% 0, 100% 7%, 72% 100%, 0 90%)",
-                    transform: "rotate(-5deg)",
-                  }}
-                />
-                {/* Skewed architectural frame & diagonal cutline */}
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-[12%] border border-[#83A5FF]/20"
-                  style={{ transform: "skewX(-14deg)" }}
-                />
-                {/* Underwater caustics, bubbles & radar rings SVG (kept low-opacity to keep cards legible) */}
-                <svg
-                  viewBox="0 0 1000 600"
-                  preserveAspectRatio="xMidYMid slice"
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 h-full w-full"
+                  data-fx-avoid
+                  data-fit
+                  className="mb-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:mb-3.5 short:mb-2"
                 >
-                  <g className="p3r-caustic-layer" opacity="0.28">
-                    <ellipse cx="340" cy="180" rx="220" ry="70" fill="#3CE2FF" opacity="0.08" transform="rotate(-14 340 180)" />
-                    <ellipse cx="670" cy="410" rx="240" ry="85" fill="#164BFA" opacity="0.14" transform="rotate(-14 670 410)" />
-                  </g>
-                  <g className="p3r-bubble-rise" opacity="0.35">
-                    <circle cx="190" cy="440" r="5" fill="none" stroke="#8EF5FF" strokeWidth="1.2" />
-                    <circle cx="235" cy="390" r="2.5" fill="#3CE2FF" opacity="0.6" />
-                    <circle cx="810" cy="210" r="6" fill="none" stroke="#8EF5FF" strokeWidth="1" />
-                    <circle cx="760" cy="470" r="3" fill="#3CE2FF" opacity="0.5" />
-                    <circle cx="145" cy="185" r="3.5" fill="none" stroke="#FFFFFF" strokeWidth="1" opacity="0.45" />
-                  </g>
-                  <circle cx="500" cy="300" r="145" fill="none" stroke="#3CE2FF" strokeWidth="1" strokeDasharray="6 8" opacity="0.24" />
-                  <circle cx="500" cy="300" r="238" fill="none" stroke="#83A5FF" strokeWidth="1" opacity="0.26" />
-                  <circle cx="500" cy="300" r="345" fill="none" stroke="#00E5FF" strokeWidth="0.75" strokeDasharray="3 10" opacity="0.16" />
-                  <line x1="80" y1="300" x2="920" y2="300" stroke="#83A5FF" strokeWidth="0.75" opacity="0.18" />
-                  <line x1="500" y1="40" x2="500" y2="560" stroke="#83A5FF" strokeWidth="0.75" opacity="0.18" />
-                  <line x1="80" y1="560" x2="430" y2="60" stroke="#FFFFFF" strokeWidth="1" opacity="0.14" />
-                  <line x1="590" y1="560" x2="930" y2="40" stroke="#3CE2FF" strokeWidth="1" opacity="0.16" />
-                  <path d="M 30 70 L 30 30 L 70 30" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.5" />
-                  <path d="M 930 570 L 970 570 L 970 530" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.5" />
-                </svg>
-
-                {/* Pot row + board */}
-                <div
-                  ref={centerRef}
-                  className="relative z-10 flex flex-col items-center"
-                  style={{ transform: `translateY(${centerFit.dy}px) scale(${centerFit.s})` }}
-                >
-                {/* Street & Asymmetric POT Tactical Nameplate */}
-                <div data-fx-avoid data-fit className="mb-3 flex flex-wrap items-center justify-center gap-2.5">
-                  <span className="p3r-trapezoid-both inline-flex items-center border-b-2 border-[#3CE2FF] bg-[#015FCC] px-3.5 py-0.5 text-xs sm:text-sm font-black tracking-wide text-[#FFFFFF] shadow-[3px_3px_0_#040812]">
-                    <span className="p3r-display italic tracking-tight">{STREET_LABELS[state.street].split(" (")[0]}</span>
+                  <span
+                    className={`col-start-1 row-start-1 justify-self-end text-[13px] font-medium text-ivory/80 sm:text-sm ${
+                      waiting || sideColumn ? "invisible" : ""
+                    } ${potOnly ? "hidden" : ""}`}
+                  >
+                    {STREET_LABELS[state.street]}
                   </span>
                   <span
                     ref={potRef}
                     aria-hidden={state.totalPot > 0 ? undefined : true}
+                    title="底池"
                     style={
                       state.street === "showdown"
                         ? { transitionDelay: `${transition?.showdownNew ? transition.payoutAt + 200 : 0}ms` }
                         : undefined
                     }
-                    className={`relative isolate inline-flex items-stretch transition-opacity duration-500 ${
+                    className={`pot disp col-start-2 row-start-1 inline-flex items-center gap-2.5 transition-opacity duration-500 ${
                       state.totalPot > 0 ? "" : "invisible"
                     } ${state.street === "showdown" ? "opacity-40" : ""}`}
                   >
-                    {/* Red offset backing shard */}
                     <span
                       aria-hidden
-                      className="p3r-trapezoid-both pointer-events-none absolute inset-0 -z-10 translate-x-[4px] translate-y-[4px] bg-[#C4001A]"
+                      className="poker-chip"
+                      style={{ "--chip": "#c98a1f", "--d": "24px" } as CSSProperties}
                     />
-                    {/* Dual-tone asymmetric trapezoid nameplate */}
-                    <span className="p3r-trapezoid-both inline-flex items-center overflow-hidden border border-[#FFFFFF] bg-[#040812]">
-                      <span className="p3r-watermark inline-flex items-center bg-[#FFFFFF] pl-3 pr-2.5 py-0.5 text-base sm:text-xl font-black text-[#000000]">
-                        POT
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 px-3 py-0.5 text-lg sm:text-2xl font-mono font-black tabular-nums text-[#3CE2FF]">
-                        <Coins className="h-3.5 w-3.5 text-[#FFFFFF]" />
-                        <RollingNumber
-                          key={state.handNumber}
-                          value={state.totalPot}
-                          durationMs={350}
-                          className="tabular-nums text-[#FFFFFF]"
-                        />
-                      </span>
-                    </span>
+                    <RollingNumber
+                      key={state.handNumber}
+                      value={state.totalPot}
+                      durationMs={350}
+                      className="tabular-nums"
+                    />
                   </span>
-                  {isHost && state.handNumber > 0 && (
+                  {/* Nothing in the middle yet: only a pause that is on shows, in the pot's place. */}
+                  {isHost && state.handNumber > 0 && (waiting ? state.phase === "paused" : !potOnly) && (
                     <button
                       type="button"
                       onClick={() => onSetPaused(state.phase !== "paused")}
                       title={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
                       aria-label={state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局"}
-                      className={`p3r-chamfer-sm nb-press inline-flex items-center gap-1 border py-[3px] text-xs sm:text-sm font-semibold transition ${
-                        compactPills ? "px-2" : "px-3"
+                      className={`row-start-1 inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition-colors ${
+                        waiting ? "col-start-2 justify-self-center" : "col-start-3 justify-self-start"
                       } ${narrowTable && handInProgress ? "invisible" : ""} ${
                         state.phase === "paused"
-                          ? "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
-                          : "border-[#7FA1C3]/40 bg-[#081428] text-[#F8FAFC] hover:border-[#00E5FF]"
+                          ? "bg-gold text-white hover:brightness-110"
+                          : "bg-black/20 text-ivory/70 hover:bg-black/35 hover:text-ivory"
                       }`}
                     >
                       {state.phase === "paused" ? (
-                        <Play className="h-3.5 w-3.5" />
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          {(waiting || !compactPills) && "已暂停"}
+                        </>
                       ) : (
-                        <Pause className="h-3.5 w-3.5" />
+                        <Pause className="h-3.5 w-3.5 fill-current" strokeWidth={0} />
                       )}
-                      {!compactPills && (state.phase === "paused" ? "恢复自动下一局" : "暂停自动开局")}
                     </button>
                   )}
                 </div>
 
                 {/* Community cards */}
-                <div data-fx-avoid data-fit className="relative flex items-center justify-center gap-2 sm:gap-3">
+                <div
+                  data-fx-avoid
+                  data-fit
+                  className={`place relative flex items-center justify-center gap-1.5 sm:gap-2.5 ${waiting ? "bg-transparent" : ""}`}
+                >
                   {Array.from({ length: 5 }, (_, i) => {
                     const card = state.communityCards[i];
                     return card ? (
@@ -2670,14 +2631,14 @@ export function PokerTableView({
                     ) : (
                       <div
                         key={`slot-${i}`}
-                        className={`${BOARD_SLOT[boardSize]} p3r-chamfer-card border border-dashed border-[#00E5FF]/25 bg-[#040812]/35 ${
-                          state.street === "waiting" ? "invisible" : ""
+                        className={`slot ${BOARD_SLOT[boardSize]} ${
+                          waiting ? "invisible" : ""
                         }`}
                       />
                     );
                   })}
-                  {state.street === "waiting" && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-2 text-center text-sm font-semibold text-[#F8FAFC] sm:text-base">
+                  {waiting && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-2 text-center text-sm text-ivory/80 sm:text-base">
                       {state.matchResult ? (
                         <>
                           <span>
@@ -2690,84 +2651,56 @@ export function PokerTableView({
                           <button
                             type="button"
                             onClick={() => setDismissedMatchAt(null)}
-                            className="p3r-skew inline-flex items-center border border-[#00E5FF] bg-[#00E5FF] px-3.5 py-1.5 text-xs font-black text-[#040812] shadow-[3px_3px_0_#1E62D0] hover:bg-[#F8FAFC]"
+                            className="btn btn-plain"
                           >
-                            <span className="p3r-unskew gap-1.5">
-                              <Flag className="h-3.5 w-3.5" />
-                              查看终局结算
-                            </span>
+                            <Flag className="h-4 w-4" />
+                            查看终局结算
                           </button>
                         </>
                       ) : state.players.length < 2 ? (
-                        <span className="text-[#7FA1C3]">等待更多好友加入（至少 2 人可开局）...</span>
+                        "等待更多好友加入，至少 2 人就能开始"
                       ) : isHost ? (
-                        <span className="text-[#00E5FF]">全员就绪，点击「开始第一局」</span>
+                        `人到齐了就点「${state.handNumber === 0 ? "开始第一局" : "立即下一局"}」`
                       ) : (
-                        <span className="text-[#7FA1C3]">等待房主开始游戏...</span>
+                        "等待房主开始游戏…"
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* Under the board: result or side pots */}
-                <div className="pointer-events-none absolute left-1/2 top-full z-20 mt-2.5 flex w-max max-w-[min(32rem,92vw)] -translate-x-1/2 flex-col items-center">
-                  {state.street !== "showdown" && state.pots.length > 1 && (
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {state.pots.map((pot, idx) => (
-                        <span
-                          key={`pot-${idx}`}
-                          className="p3r-trapezoid-both border-b-2 border-[#C4001A] bg-[#040812]/95 px-3 py-0.5 font-mono text-xs font-black tabular-nums text-[#FFFFFF] shadow-[2px_2px_0_#015FCC] sm:text-sm"
-                        >
-                          <span className="p3r-display mr-1 text-[#3CE2FF]">
-                            {idx === 0 ? "MAIN" : `SIDE ${idx}`}
-                          </span>
-                          {pot.amount}
-                        </span>
-                      ))}
+                {/* Under the board: side pots or the result; else the name printed on the felt */}
+                <div className="pointer-events-none absolute left-1/2 top-full z-20 mt-3 flex w-max max-w-[min(32rem,92vw)] -translate-x-1/2 flex-col items-center">
+                  <span
+                    aria-hidden
+                    className={`felt-print absolute left-1/2 top-0.5 -translate-x-1/2 text-[11px] transition-opacity duration-500 sm:top-8 sm:text-base lg:top-18 short:hidden ${
+                      state.street === "showdown" || sidePots ? "opacity-0" : ""
+                    }`}
+                  >
+                    Clown Major
+                  </span>
+                  {sidePots && (
+                    <div className={`tile rounded-xl px-3 py-1 text-xs sm:text-[13px] ${isRight ? "short:hidden" : ""}`}>
+                      {sidePots}
                     </div>
                   )}
-                {/* Showdown Summary Banner */}
-                {state.street === "showdown" && state.showdownResults && (
-                  <Enter
-                    key={`result-${state.handNumber}`}
-                    fx={animate ? "fx-fade-up" : null}
-                    style={
-                      {
-                        "--delay": `${transition?.showdownNew ? (boardBest ? transition.highlightAt : transition.payoutAt) : 0}ms`,
-                      } as CSSProperties
-                    }
-                    className="p3r-trapezoid-both relative z-20 max-w-lg border-2 border-[#FFFFFF] bg-[#040812]/95 short:hidden px-5 py-2 text-xs sm:text-sm font-bold text-[#F8FAFC] shadow-[4px_4px_0_#C4001A]"
-                  >
-                    {resultLines}
-                  </Enter>
-                )}
-                </div>
+                  {!resultInPanel && resultEl("tile px-5 py-2.5 text-[13px] leading-relaxed sm:text-sm")}
                 </div>
               </div>
             </div>
 
             {/* Seated Players */}
-            {seatSlots.map((slot) => (
+            {seatSlots.map((slot, offset) => (
               <div
                 key={`seat-${slot.seatIndex}`}
                 ref={(el) => {
                   if (el) seatEls.current.set(slot.seatIndex, el);
                   else seatEls.current.delete(slot.seatIndex);
                 }}
-                className={`absolute -translate-x-1/2 z-10 ${
-                  slot.seatIndex === me?.seatIndex ? "" : "-translate-y-1/2"
+                className={`absolute -translate-x-1/2 ${
+                  // Where seats crowd (small phones), your own cards lie on top.
+                  slot.seatIndex === me?.seatIndex ? "z-[11]" : "z-10 -translate-y-1/2"
                 }`}
-                style={{
-                  // Keep side seats fully on screen on narrow phones.
-                  left: `clamp(${seatHalfWidth(slot.seatIndex)}px, ${slot.xPct}%, calc(100% - ${seatHalfWidth(slot.seatIndex)}px))`,
-                  // Your own seat sits on the bottom edge: it is the tallest block (big cards).
-                  // The others never reach past the table's top or bottom edge (short screens).
-                  ...(slot.seatIndex === me?.seatIndex
-                    ? { bottom: "0.5%" }
-                    : {
-                        top: `clamp(${seatHalfHeight(slot.seatIndex)}px, ${slot.yPct}%, calc(100% - ${seatHalfHeight(slot.seatIndex)}px))`,
-                      }),
-                }}
+                style={seatPlace(slot, offset)}
               >
                 <SeatBadge
                   player={slot.player}
@@ -2801,6 +2734,8 @@ export function PokerTableView({
                   handNumber={state.handNumber}
                   motion={motionFor(slot.seatIndex, slot.player?.playerId)}
                   handHint={slot.seatIndex === me?.seatIndex ? state.handHint : undefined}
+                  hintBeside={sideColumn}
+                  low={lowTable}
                   equity={slot.player ? state.equity?.[slot.player.playerId] : undefined}
                   equityDelay={equityDelay}
                   onSelect={
@@ -2823,37 +2758,11 @@ export function PokerTableView({
           </div>
         </main>
 
-        {/* Action Log Side Panel / Mobile Overlay */}
-        {showLogs && (
-          <aside className="p3r-glass absolute right-0 top-0 bottom-0 z-40 w-80 max-w-[90vw] border-l border-[#00E5FF]/60 flex flex-col shadow-[-4px_0_0_#00E5FF]">
-            <div className="flex items-center justify-between border-b border-[#00E5FF]/35 px-4 py-3 text-sm font-bold text-[#F8FAFC]">
-              <span className="p3r-display text-xs tracking-wider text-[#00E5FF]">TACTICAL LOG // 牌局日志</span>
-              <button
-                type="button"
-                onClick={() => setShowLogs(false)}
-                className="border border-[#7FA1C3]/40 px-2 py-0.5 text-xs text-[#7FA1C3] hover:border-[#00E5FF] hover:text-[#F8FAFC]"
-              >
-                关闭
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs sm:text-sm">
-              {[...state.logs].reverse().map((log) => (
-                <div
-                  key={log.id}
-                  className={`p3r-chamfer-sm border px-3 py-2 ${
-                    log.kind === "win"
-                      ? "border-[#00E5FF]/60 bg-[#00E5FF]/15 text-[#00E5FF] font-bold"
-                      : log.kind === "street"
-                        ? "border-[#1E62D0] bg-[#1E62D0]/25 text-[#F8FAFC] font-bold"
-                        : log.kind === "system"
-                          ? "border-[#7FA1C3]/20 bg-[#040812]/50 text-[#7FA1C3]"
-                          : "border-[#7FA1C3]/25 bg-[#040812]/80 text-[#F8FAFC]"
-                  }`}
-                >
-                  {log.text}
-                </div>
-              ))}
-            </div>
+        {showLogs && !logInColumn && (
+          <aside className="absolute inset-y-0 right-0 z-40 flex w-80 max-w-[90vw] flex-col bg-panel px-3 shadow-float">
+            {logHead}
+            {/* The floating panel covers the end of the list: room to scroll it clear. */}
+            <div className={`flex-1 overflow-y-auto ${isFloat ? "pb-56" : "pb-4"}`}>{logLines}</div>
           </aside>
         )}
 
@@ -2915,51 +2824,37 @@ export function PokerTableView({
       )}
 
       {confirmAction && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setConfirmAction(null)}
+        <Dialog
+          title={confirmAction === "stop_settle" ? "停止游戏并生成结算" : "重置筹码并回到准备状态"}
+          width="max-w-sm"
+          backdropCloses
+          onClose={() => setConfirmAction(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setConfirmAction(null)} className="btn btn-plain">
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = confirmAction;
+                  setConfirmAction(null);
+                  if (act === "stop_settle") onEndMatch();
+                  else onStopGame();
+                }}
+                className={`btn ${confirmAction === "stop_settle" ? "btn-danger" : "btn-gold"}`}
+              >
+                {confirmAction === "stop_settle" ? "停止并结算" : "重置筹码"}
+              </button>
+            </>
+          }
         >
-            <div
-              className="p3r-chamfer p3r-glass w-full max-w-sm border border-[#00E5FF] p-5 shadow-[5px_5px_0_#00E5FF]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="text-base font-bold text-[#F8FAFC]">
-                {confirmAction === "stop_settle"
-                  ? "停止游戏并生成结算"
-                  : "重置筹码并回到准备状态"}
-              </h3>
-              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#7FA1C3]">
-                {confirmAction === "stop_settle"
-                  ? "确定要停止当前游戏并为全员弹出结算面板吗？若牌局正在进行中将退回本局已下注筹码（可在结算面板再点「重置筹码 · 开始新一场」）。"
-                  : `确定要将全员筹码重置为 ${state.config.startingChips} 并回到初始准备状态吗？`}
-              </p>
-              <div className="mt-5 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction(null)}
-                  className="p3r-chamfer-sm nb-press border border-[#7FA1C3]/40 bg-[#081428] px-4 py-2 text-xs sm:text-sm font-semibold text-[#F8FAFC] hover:border-[#00E5FF]"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const act = confirmAction;
-                    setConfirmAction(null);
-                    if (act === "stop_settle") onEndMatch();
-                    else onStopGame();
-                  }}
-                  className={`p3r-chamfer-sm nb-press border px-4 py-2 text-xs sm:text-sm font-black ${
-                    confirmAction === "stop_settle"
-                      ? "border-[#FF2A54] bg-[#FF2A54] text-[#F8FAFC]"
-                      : "border-[#00E5FF] bg-[#00E5FF] text-[#040812]"
-                  }`}
-                >
-                  {confirmAction === "stop_settle" ? "确定停止并结算" : "确定重置筹码"}
-                </button>
-              </div>
-            </div>
-        </div>
+          <p className="leading-relaxed text-muted">
+            {confirmAction === "stop_settle"
+              ? "确定要停止当前游戏并为全员弹出结算面板吗？若牌局正在进行中将退回本局已下注筹码（可在结算面板再点「重置筹码 · 开始新一场」）。"
+              : `确定要将全员筹码重置为 ${state.config.startingChips} 并回到初始准备状态吗？`}
+          </p>
+        </Dialog>
       )}
     </div>
   );

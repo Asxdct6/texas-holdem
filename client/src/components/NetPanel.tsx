@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { Wifi } from "lucide-react";
 import { useNetStatus, type NetStatus } from "../net";
+import { useClickAway } from "../utils/clickAway";
 
-/**
- * The latency badge at the table. Tapping it opens the last minute of measurements and says where
- * a jumpy latency comes from: the line between the player and the server, or the server itself.
- */
 /**
  * "850ms", or "4.0s" from a second up: never wider than "999ms". On phones the header has no
  * room to spare, and "12000ms" ran over the buttons next to it.
@@ -15,30 +12,39 @@ function formatRtt(ms: number): string {
   return ms < 9950 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
 }
 
-export function NetBadge({ rttMs }: { rttMs: number }) {
+/**
+ * The latency badge at the table. Tapping it opens the last minute of measurements and says where
+ * a jumpy latency comes from: the line between the player and the server, or the server itself.
+ * `beside`: it is at the foot of the column, so the details open next to that.
+ */
+export function NetBadge({ rttMs, beside = false }: { rttMs: number; beside?: boolean }) {
   const [open, setOpen] = useState(false);
   const net = useNetStatus();
+  useClickAway("net", open, () => setOpen(false));
   return (
-    <span className="relative inline-flex">
+    <span data-pop="net" className="relative inline-flex">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="到服务器的往返延迟，点开看详情"
-        className={`p3r-num inline-flex items-center gap-1 rounded-[2px] border border-[#1E62D0]/70 bg-[#0b1a36] px-2 py-0.5 text-xs font-bold hover:border-[#00E5FF] ${
-          rttMs < 120 ? "text-[#00E5FF]" : rttMs < 280 ? "text-[#F8FAFC]" : "text-[#FF2A54]"
+        className={`inline-flex shrink-0 items-center gap-1 rounded-md py-0.5 text-[13px] font-medium tabular-nums transition-colors hover:text-ivory ${
+          rttMs < 280 ? "text-win" : rttMs < 1000 ? "text-muted" : "text-warn"
         }`}
       >
         <Wifi className="h-3.5 w-3.5" />
         {formatRtt(rttMs)}
       </button>
       {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="p3r-glass fx-fade-up fixed inset-x-3 top-14 z-50 rounded-[2px] border border-[#00E5FF]/55 bg-[#081428]/95 p-4 text-left text-sm text-[#F8FAFC] shadow-[4px_4px_0_#1E62D0] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-1.5 sm:w-80">
-            <NetDetails net={net} />
-          </div>
-        </>
+        <div
+          className={`panel fx-fade-up z-50 whitespace-normal p-4 text-left text-sm text-ivory ${
+            beside
+              ? "absolute -bottom-3 left-full ml-9 w-80"
+              : "fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-3 sm:w-80"
+          }`}
+        >
+          <NetDetails net={net} />
+        </div>
       )}
     </span>
   );
@@ -49,22 +55,25 @@ function NetDetails({ net }: { net: NetStatus }) {
   const verdict = judge(net);
   return (
     <div className="space-y-3">
-      <h3 className="p3r-display font-bold tracking-wider text-[#00E5FF]">网络状况</h3>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-        <dt className="text-[#7FA1C3]">最近一分钟</dt>
-        <dd className="p3r-num text-[#F8FAFC]">
+      <h3 className="disp text-lg leading-none">网络状况</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs tabular-nums text-ivory">
+        <dt className="text-muted">最近一分钟</dt>
+        <dd>
           {s ? `最低 ${s.min} · 中位 ${s.median} · 最高 ${s.max} ms` : "测量中…"}
-          {s && <span className="text-[#7FA1C3]">（{s.count} 次）</span>}
+          {s && <span className="text-faint">（{s.count} 次）</span>}
         </dd>
-        <dt className="text-[#7FA1C3]">明显卡住</dt>
-        <dd className="p3r-num text-[#F8FAFC]">{s ? `${s.slow} 次` : "—"}<span className="text-[#7FA1C3]">（3.5 秒以上没回应）</span></dd>
-        <dt className="text-[#7FA1C3]">服务器卡顿</dt>
-        <dd className="p3r-num text-[#F8FAFC]">
+        <dt className="text-muted">明显卡住</dt>
+        <dd>
+          {s ? `${s.slow} 次` : "—"}
+          <span className="text-faint">（3.5 秒以上没回应）</span>
+        </dd>
+        <dt className="text-muted">服务器卡顿</dt>
+        <dd>
           {net.serverLagMs === null ? "—" : `${net.serverLagMs} ms`}
-          <span className="font-sans text-[#7FA1C3]">（最近十几秒最长一次）</span>
+          <span className="text-faint">（最近十几秒最长一次）</span>
         </dd>
-        <dt className="text-[#7FA1C3]">连接方式</dt>
-        <dd className="text-[#F8FAFC]">
+        <dt className="text-muted">连接方式</dt>
+        <dd>
           {net.transport === "websocket"
             ? "WebSocket 长连接"
             : net.transport === "polling"
@@ -72,18 +81,10 @@ function NetDetails({ net }: { net: NetStatus }) {
               : "—"}
         </dd>
       </dl>
-      <p
-        className={`border px-3 py-2 text-xs leading-relaxed ${
-          verdict.tone === "ok"
-            ? "border-[#00E5FF]/45 bg-[#00E5FF]/10 text-[#00E5FF]"
-            : verdict.tone === "warn"
-              ? "border-[#FF2A54]/55 bg-[#FF2A54]/12 text-[#ffe4ea]"
-              : "border-[#1E62D0]/55 bg-[#0b1a36] text-[#7FA1C3]"
-        }`}
-      >
+      <p className={`note ${verdict.tone === "ok" ? "note-win" : verdict.tone === "warn" ? "note-warn" : ""}`}>
         {verdict.text}
       </p>
-      <p className="text-[11px] leading-relaxed text-[#7FA1C3]">
+      <p className="text-[11px] leading-relaxed text-faint">
         最低值大致是线路本身的距离；最高和最低差得越多，线路越不稳。网页之间不能直接比：浏览器在后台时会少测。
       </p>
     </div>
